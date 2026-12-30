@@ -44,9 +44,37 @@ jobs:
       - name: Generate native Android project
         run: npx expo prebuild --platform android --no-install
 
+      - name: Enable standalone JavaScript bundle in debug APK
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          gradle = Path("android/app/build.gradle")
+          source = gradle.read_text()
+          marker = "react {\n"
+          if source.count(marker) != 1:
+              raise SystemExit("Could not safely locate the React Native Gradle configuration")
+          if "debuggableVariants = []" not in source:
+              gradle.write_text(source.replace(marker, marker + "    // Bundle JavaScript into the installable APK; do not require Metro.\n    debuggableVariants = []\n", 1))
+          PY
+
       - name: Build installable debug APK
         working-directory: android
-        run: ./gradlew --no-daemon assembleDebug
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon --stacktrace assembleDebug 2>&1 | tee ../gradle-build.log
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          unzip -l "$APK" | grep -Eq 'assets/index.android.bundle' || { echo 'ERROR: JavaScript bundle missing from APK'; exit 1; }
+
+      - name: Print Gradle and Metro diagnostics
+        if: always()
+        run: |
+          echo '--- Last 30 build log lines ---'
+          if [ -f gradle-build.log ]; then tail -n 30 gradle-build.log; else echo 'No Gradle log was produced.'; fi
+          echo '--- Errors and warnings ---'
+          if [ -f gradle-build.log ]; then grep -nEi '(^|[[:space:]])(error|warning):|FAILURE:|BUILD FAILED|Metro.*(error|failed)' gradle-build.log | tail -n 80 || true; fi
+          echo '--- Generated bundle files ---'
+          find android/app/build/generated/assets -type f -name 'index.android.bundle' -printf '%p %s bytes\n' 2>/dev/null || true
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

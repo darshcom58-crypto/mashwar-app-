@@ -30,9 +30,24 @@ export const unstable_settings = {
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
+async function initializeLocalServicesAndReleaseSplash() {
+  try {
+    // Module initialization creates Supabase synchronously; no network request is awaited here.
+    await import("@/lib/supabase");
+  } catch (error) {
+    console.warn("Supabase initialization skipped; the app will open without its backend.", error);
+  } finally {
+    try {
+      await SplashScreen.hideAsync();
+    } catch (error) {
+      console.warn("Native splash screen was already hidden or unavailable.", error);
+    }
+  }
+}
+
 export default function RootLayout() {
   useEffect(() => {
-    const timer = setTimeout(() => { void SplashScreen.hideAsync().catch(() => undefined); }, 700);
+    const timer = setTimeout(() => { void initializeLocalServicesAndReleaseSplash(); }, 350);
     return () => clearTimeout(timer);
   }, []);
   const initialInsets = initialWindowMetrics?.insets ?? DEFAULT_WEB_INSETS;
