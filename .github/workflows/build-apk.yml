@@ -63,7 +63,7 @@ jobs:
 
           gradle_file = Path("android/app/build.gradle")
           source = gradle_file.read_text()
-          match = re.search(r"debuggableVariants\s*=\s*\[[^\]]*\]", source)
+          match = re.search(r"(?m)^[ \t]*debuggableVariants\s*=\s*\[[^\]]*\]", source)
           if match:
               source = source[:match.start()] + "debuggableVariants = []" + source[match.end():]
           elif re.search(r"(?m)^react\s*\{", source):
@@ -80,7 +80,14 @@ jobs:
         run: |
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
-          unzip -Z1 "$APK" | grep -Fx "assets/index.android.bundle"
+          ENTRIES="$(unzip -Z1 "$APK")"
+          if ! grep -Fxq "assets/index.android.bundle" <<< "$ENTRIES"; then
+            echo "JavaScript bundle missing from APK. Bundle-like entries:"
+            grep -Ei 'bundle|\.hbc$' <<< "$ENTRIES" || true
+            find android/app/build/generated/assets -type f -printf '%p %s bytes\n' 2>/dev/null || true
+            exit 1
+          fi
+          echo "Verified assets/index.android.bundle in $APK"
           mkdir -p artifacts
           cp "$APK" artifacts/Mashwarak-Android-debug.apk
           sha256sum artifacts/Mashwarak-Android-debug.apk > artifacts/SHA256SUMS.txt
