@@ -1,16 +1,63 @@
-# مشوارك | Mashwarak
+# مشوارك — تطبيق طلب المشاوير
 
-تطبيق عربي RTL للتفاوض على أجرة الرحلة بالجنيه المصري. أزيلت عروض السائقين الوهمية؛ تتطلب الرحلات الحقيقية إعداد Supabase وإكمال ترحيل `supabase/migrations/20261230150000_initial_mashwar.sql`.
+مشوارك نموذج أولي لتطبيق أندرويد مبني بـ Expo وReact Native وTypeScript. الواجهة عربية باتجاه RTL، وتدعم طلب مشوار، عروض السائقين والتفاوض، متابعة الحالات، ووضع السائق.
 
-## إعداد Supabase
+## تشغيل المشروع محليًا
 
-1. أنشئ مشروع Supabase، وشغّل ملف SQL أعلاه في SQL Editor على مشروع جديد/تجريبي.
-2. فعّل Anonymous Sign-ins من إعدادات Authentication. كل تثبيت يحصل على مستخدم مجهول ثابت على الجهاز، وليس مصادقة رقم هاتف.
-3. أضف `EXPO_PUBLIC_SUPABASE_URL` و`EXPO_PUBLIC_SUPABASE_ANON_KEY` إلى بيئة البناء (GitHub Actions → Settings → Secrets and variables → Actions)، أو إلى بيئة محلية أثناء البناء. المفتاح المستخدم هو public/anon أو publishable فقط. **ممنوع وضع `service_role` في التطبيق أو الأسرار العامة.**
-4. سياسة RLS تمنع قراءة أرقام الهواتف وتسمح للمستخدم قراءة ملفه وحده. اختبر باستخدام مشروع منفصل؛ لا تشغّل migration على قاعدة إنتاج دون مراجعة.
+يتطلب Node.js 22 وpnpm 9.12 أو إصدارًا متوافقًا.
 
-## بناء APK
+```bash
+pnpm install
+pnpm dev:metro
+```
 
-Node.js 22 وpnpm 9.12.0. تحقق عبر `pnpm install --frozen-lockfile`, `pnpm check` و`pnpm test`. يدويًا: `npx expo prebuild --platform android --no-install` ثم `cd android && ./gradlew assembleDebug`. GitHub Actions يبني عند الدفع إلى `main`، ويرفع `mashwar-android-debug-apk`.
+يفتح Expo على المنفذ 8081. وللتحقق من الأنواع والاختبارات:
 
-إذا لم تُضبط قيم Supabase، يُبنى التطبيق بواجهة توضح غياب الإعداد، ولا ينبغي اعتباره نسخة متصلة. البناء لا يتطلب مفتاح Google Maps.
+```bash
+pnpm check
+pnpm test
+pnpm lint
+```
+
+## وضع التجربة
+
+يعمل التطبيق من دون إعداد Supabase باستخدام بيانات تجريبية محفوظة محليًا على الجهاز. شاشة الدخول تجريبية، ولا ترسل رمز تحقق حقيقي. بيانات العروض والسائقين ليست طلبات حقيقية.
+
+## إعداد Supabase للمزامنة
+
+1. أنشئ مشروع Supabase.
+2. من لوحة Supabase فعّل تسجيل الدخول المجهول في **Authentication → Providers → Anonymous**.
+3. شغّل `supabase/schema.sql` في SQL Editor بصلاحية مالك قاعدة البيانات.
+4. انسخ `.env.example` إلى `.env` وضع عنوان المشروع والمفتاح العام `anon`.
+5. أعد تشغيل Expo بعد تعديل المتغيرات.
+
+```env
+EXPO_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+EXPO_PUBLIC_SUPABASE_ANON_KEY=YOUR_PUBLIC_ANON_KEY
+```
+
+يتضمن المخطط سياسات RLS ويضيف جداول `ride_requests` و`ride_offers` و`rides` إلى بث Realtime. لا تضع مفتاح `service_role` في التطبيق أو في متغيرات `EXPO_PUBLIC_*`. ينشئ التطبيق جلسة Supabase مجهولة عند الاتصال. المزامنة بين الأجهزة تعمل فقط عندما تكون إعدادات المشروع صحيحة وسياسات RLS مطبقة.
+
+## بناء APK عبر GitHub Actions
+
+ارفع المشروع إلى مستودع GitHub، ثم شغّل سير العمل **Build Mashwarak Android APK** من تبويب Actions أو ادفع إلى فرع `main`. يمكن إضافة `EXPO_PUBLIC_SUPABASE_URL` و`EXPO_PUBLIC_SUPABASE_ANON_KEY` ضمن أسرار المستودع لتضمين إعدادات Supabase.
+
+ينتج سير العمل ملف APK تجريبيًا موقّعًا بمفتاح Android debug ويرفعه كـ artifact باسم `mashwarak-android-apk`. هذا التوقيع مناسب للاختبار والتثبيت اليدوي، وليس للنشر الإنتاجي على Google Play. لم يُشغّل بناء APK فعلي في هذه النسخة.
+
+## المزايا والحدود
+
+- خريطة OpenStreetMap داخل WebView مع إسناد المصدر، وبديل رسومي محلي عند انقطاع الاتصال. بلاطات الخرائط نفسها لا تُخزّن للاستخدام دون اتصال.
+- يطلب التطبيق إذن الموقع عند اختيار «استخدم موقعي الحالي»، ويتيح إدخال المواقع يدويًا عند رفض الإذن.
+- تُحسب المسافة تقريبًا من الإحداثيات الافتراضية/الحالية، ولا تمثل توجيهًا على شبكة الطرق.
+- تفعيل Supabase يوفر أساس المزامنة اللحظية للطلبات والعروض وحالات الرحلات. تتطلب الاستخدامات الإنتاجية مراجعة إضافية للأمان والهوية والعمليات.
+- التطبيق لا يرسل رسائل SMS ولا ينفذ دفعًا إلكترونيًا أو مكالمات طوارئ.
+
+## ملفات مهمة
+
+- `app/`: شاشات التطبيق ومسارات Expo Router.
+- `components/mashwarak/`: مكونات الواجهة والخريطة والقائمة.
+- `lib/mashwarak/domain.ts`: الأنواع وقواعد انتقال حالة الرحلة وحساب المسافة.
+- `lib/mashwarak/store.tsx`: حالة التطبيق والتخزين المحلي والربط السحابي.
+- `supabase/schema.sql`: الجداول والفهارس وسياسات الوصول وRealtime.
+- `.github/workflows/build-apk.yml`: سير بناء APK ورفع الناتج.
+- `requirements.md` و`architecture.md`: نطاق التطبيق وتصميمه.

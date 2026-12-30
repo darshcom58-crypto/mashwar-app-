@@ -1,0 +1,291 @@
+import "react-native-url-polyfill/auto";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import Constants from "expo-constants";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+
+export type BackendStatus = { mode: "demo" | "ready"; message: string; authReady?: boolean };
+export type CloudRideRequest = {
+  id: string;
+  rider_id: string;
+  pickup_label: string;
+  destination_label: string;
+  proposed_price: number;
+  service_type: string;
+  vehicle_type: string;
+};
+
+let supabase: SupabaseClient | null = null;
+let status: BackendStatus = { mode: "demo", message: "وضع التجربة: لم تُضبط خدمة المزامنة." };
+let initialization: Promise<BackendStatus> | null = null;
+
+function configuredValue(key: string): string {
+  const processValue = typeof process !== "undefined" ? process.env[key] : undefined;
+  const extra = Constants.expoConfig?.extra as Record<string, unknown> | undefined;
+  const extraKey = key.endsWith("_URL") ? "supabaseUrl" : "supabaseAnonKey";
+  const extraValue = extra?.[extraKey];
+  return (processValue || (typeof extraValue === "string" ? extraValue : "")).trim();
+}
+
+export function getSupabaseClient(): SupabaseClient | null { return supabase; }
+export function getBackendStatus(): BackendStatus { return status; }
+
+export function initializeSupabaseSafely(): Promise<BackendStatus> {
+  if (initialization) return initialization;
+  initialization = (async () => {
+    try {
+      const url = configuredValue("EXPO_PUBLIC_SUPABASE_URL");
+      const anonKey = configuredValue("EXPO_PUBLIC_SUPABASE_ANON_KEY");
+      if (!url || !anonKey) {
+        supabase = null;
+        status = { mode: "demo", message: "وضع التجربة: أضف إعدادات Supabase لتفعيل المزامنة." };
+        return status;
+      }
+      const parsed = new URL(url);
+      if (!/^https?:$/.test(parsed.protocol) || parsed.hostname.length < 3 || anonKey.length < 20) {
+        throw new Error("إعدادات Supabase غير صالحة.");
+      }
+      supabase = createClient(url, anonKey, {
+        auth: { storage: AsyncStorage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+        realtime: { params: { eventsPerSecond: 5 } },
+      });
+      status = { mode: "ready", message: "تم إعداد Supabase؛ جارٍ التحقق من الجلسة.", authReady: false };
+      return status;
+    } catch (error) {
+      supabase = null;
+      const reason = error instanceof Error ? error.message : "تعذر تهيئة المزامنة.";
+      status = { mode: "demo", message: `وضع التجربة: ${reason}` };
+      return status;
+    }
+  })();
+  return initialization;
+}
+
+export async function ensureAnonymousSession(): Promise<string | null> {
+  try {
+    const client = getSupabaseClient();
+    if (!client) return null;
+    const { data: sessionData, error: sessionError } = await client.auth.getSession();
+    if (sessionError) throw sessionError;
+    let userId = sessionData.session?.user.id;
+    if (!userId) {
+      const { data, error } = await client.auth.signInAnonymously();
+      if (error) throw error;
+      userId = data.user?.id;
+    }
+    status = userId
+      ? { mode: "ready", message: "المزامنة اللحظية مفعّلة.", authReady: true }
+      : { mode: "ready", message: "Supabase متصل، لكن تسجيل الدخول المجهول غير مفعّل.", authReady: false };
+    return userId ?? null;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "تعذر فتح جلسة مزامنة.";
+    status = { mode: "ready", message: `وضع محلي مؤقت: ${reason}`, authReady: false };
+    return null;
+  }
+}
+
+export async function createCloudRideRequest(input: {
+  origin: string; destination: string; proposedPrice: number; service: string; vehicle: string; riderName: string;
+}): Promise<string | null> {
+  try {
+    const client = getSupabaseClient();
+    const riderId = await ensureAnonymousSession();
+    if (!client || !riderId) return null;
+    const { error: userError } = await client.from("users").upsert(
+      { id: riderId, display_name: input.riderName, role: "rider" }, { onConflict: "id" },
+    );
+    if (userError) throw userError;
+    const { data, error } = await client.from("ride_requests").insert({
+      rider_id: riderId,
+      pickup_label: input.origin,
+      destination_label: input.destination,
+      proposed_price: input.proposedPrice,
+      service_type: input.service,
+      vehicle_type: input.vehicle,
+      status: "searching",
+    }).select("id").single();
+    if (error) throw error;
+    return data.id as string;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "تعذّر إرسال الطلب إلى Supabase.";
+    status = { mode: "ready", message: `المزامنة غير متاحة الآن: ${reason}`, authReady: false };
+    return null;
+  }
+}
+
+export function subscribeToRideOffers(
+  requestId: string,
+  onOffer: (offer: { id: string; driverName: string; price: number; etaMinutes: number; rating: number; vehicle: string }) => void,
+): () => void {
+  const client = getSupabaseClient();
+  if (!client) return () => undefined;
+  const channel = client.channel(`ride-offers-${requestId}`).on(
+    "postgres_changes",
+    { event: "INSERT", schema: "public", table: "ride_offers", filter: `ride_request_id=eq.${requestId}` },
+    ({ new: row }) => {
+      const item = row as Record<string, unknown>;
+      onOffer({
+        id: String(item.id), driverName: String(item.driver_name ?? "سائق قريب"),
+        price: Number(item.offered_price ?? 0), etaMinutes: Number(item.eta_minutes ?? 5),
+        rating: Number(item.driver_rating ?? 5), vehicle: String(item.vehicle_type ?? "car"),
+      });
+    },
+  ).subscribe();
+  return () => { void client.removeChannel(channel); };
+}
+
+export function subscribeToRideState(requestId: string, onStatus: (status: string, rideId: string) => void): () => void {
+  const client = getSupabaseClient();
+  if (!client) return () => undefined;
+  const channel = client.channel(`ride-state-${requestId}`).on(
+    "postgres_changes",
+    { event: "UPDATE", schema: "public", table: "rides", filter: `ride_request_id=eq.${requestId}` },
+    ({ new: row }) => {
+      const item = row as Record<string, unknown>;
+      if (typeof item.status === "string") onStatus(item.status, String(item.id ?? ""));
+    },
+  ).subscribe();
+  return () => { void client.removeChannel(channel); };
+}
+
+export async function fetchOpenRideRequests(displayName: string, vehicle: string): Promise<CloudRideRequest[]> {
+  try {
+    const client = getSupabaseClient();
+    const userId = await ensureAnonymousSession();
+    if (!client || !userId) return [];
+    const { error: profileError } = await client.from("users").upsert(
+      { id: userId, display_name: displayName || "سائق مشوارك", role: "driver", vehicle_type: vehicle },
+      { onConflict: "id" },
+    );
+    if (profileError) throw profileError;
+    const { data, error } = await client.from("ride_requests")
+      .select("id,rider_id,pickup_label,destination_label,proposed_price,service_type,vehicle_type")
+      .eq("status", "searching").order("created_at", { ascending: false }).limit(10);
+    if (error) throw error;
+    return (data ?? []) as CloudRideRequest[];
+  } catch {
+    return [];
+  }
+}
+
+export function subscribeToOpenRideRequests(onRequest: (request: CloudRideRequest) => void): () => void {
+  const client = getSupabaseClient();
+  if (!client) return () => undefined;
+  const channel = client.channel("open-ride-requests").on(
+    "postgres_changes", { event: "INSERT", schema: "public", table: "ride_requests" }, ({ new: row }) => {
+      const item = row as Record<string, unknown>;
+      if (item.status !== "searching") return;
+      onRequest({
+        id: String(item.id), rider_id: String(item.rider_id), pickup_label: String(item.pickup_label ?? ""),
+        destination_label: String(item.destination_label ?? ""), proposed_price: Number(item.proposed_price ?? 0),
+        service_type: String(item.service_type ?? "city"), vehicle_type: String(item.vehicle_type ?? "car"),
+      });
+    },
+  ).subscribe();
+  return () => { void client.removeChannel(channel); };
+}
+
+export async function submitDriverOffer(input: { requestId: string; displayName: string; vehicle: string; price: number }): Promise<string | null> {
+  try {
+    const client = getSupabaseClient();
+    const driverId = await ensureAnonymousSession();
+    if (!client || !driverId) return null;
+    const { error: profileError } = await client.from("users").upsert(
+      { id: driverId, display_name: input.displayName || "سائق مشوارك", role: "driver", vehicle_type: input.vehicle },
+      { onConflict: "id" },
+    );
+    if (profileError) throw profileError;
+    const { data: profile } = await client.from("users").select("rating").eq("id", driverId).maybeSingle();
+    const { data, error } = await client.from("ride_offers").upsert({
+      ride_request_id: input.requestId, driver_id: driverId,
+      driver_name: input.displayName || "سائق مشوارك", driver_rating: Number(profile?.rating ?? 5),
+      vehicle_type: input.vehicle, offered_price: input.price, eta_minutes: 5, status: "offered",
+    }, { onConflict: "ride_request_id,driver_id" }).select("id").single();
+    if (error) throw error;
+    return data.id as string;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "تعذّر إرسال عرض السائق.";
+    status = { mode: "ready", message: `تعذّر إرسال العرض: ${reason}`, authReady: false };
+    return null;
+  }
+}
+
+export async function acceptCloudRideOffer(input: { requestId: string; offerId: string; price: number }): Promise<string | null> {
+  try {
+    const client = getSupabaseClient();
+    const riderId = await ensureAnonymousSession();
+    if (!client || !riderId) return null;
+    const { data: offer, error: offerError } = await client.from("ride_offers").select("driver_id").eq("id", input.offerId).single();
+    if (offerError) throw offerError;
+    const { error: acceptedError } = await client.from("ride_offers").update({ status: "accepted" }).eq("id", input.offerId);
+    if (acceptedError) throw acceptedError;
+    const { data: ride, error } = await client.from("rides").insert({
+      ride_request_id: input.requestId, rider_id: riderId, driver_id: offer.driver_id,
+      final_price: input.price, status: "driver_en_route",
+    }).select("id").single();
+    if (error) throw error;
+    await client.from("ride_requests").update({ status: "accepted" }).eq("id", input.requestId);
+    return ride.id as string;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "تعذّر تأكيد الرحلة.";
+    status = { mode: "ready", message: `تعذّر حفظ القبول في Supabase: ${reason}`, authReady: false };
+    return null;
+  }
+}
+
+export async function acceptCloudRideRequest(input: {
+  request: CloudRideRequest; displayName: string; vehicle: string; price: number;
+}): Promise<{ rideId: string; driverId: string } | null> {
+  try {
+    const client = getSupabaseClient();
+    const driverId = await ensureAnonymousSession();
+    if (!client || !driverId) return null;
+    const { error: profileError } = await client.from("users").upsert(
+      { id: driverId, display_name: input.displayName || "سائق مشوارك", role: "driver", vehicle_type: input.vehicle },
+      { onConflict: "id" },
+    );
+    if (profileError) throw profileError;
+    const { error: offerError } = await client.from("ride_offers").upsert({
+      ride_request_id: input.request.id, driver_id: driverId,
+      driver_name: input.displayName || "سائق مشوارك", driver_rating: 5,
+      vehicle_type: input.vehicle, offered_price: input.price, eta_minutes: 3, status: "accepted",
+    }, { onConflict: "ride_request_id,driver_id" });
+    if (offerError) throw offerError;
+    const { data: ride, error } = await client.from("rides").insert({
+      ride_request_id: input.request.id, rider_id: input.request.rider_id,
+      driver_id: driverId, final_price: input.price, status: "driver_en_route",
+    }).select("id").single();
+    if (error) throw error;
+    await client.from("ride_requests").update({ status: "accepted" }).eq("id", input.request.id);
+    return { rideId: ride.id as string, driverId };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "تعذّر قبول الطلب.";
+    status = { mode: "ready", message: `تعذّر قبول الطلب في Supabase: ${reason}`, authReady: false };
+    return null;
+  }
+}
+
+export async function updateCloudRideStatus(rideId: string, nextStatus: string): Promise<void> {
+  try {
+    const client = getSupabaseClient();
+    if (!client) return;
+    const values: Record<string, unknown> = { status: nextStatus };
+    if (nextStatus === "in_progress") values.started_at = new Date().toISOString();
+    if (nextStatus === "completed") values.completed_at = new Date().toISOString();
+    const { error } = await client.from("rides").update(values).eq("id", rideId);
+    if (error) throw error;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "تعذّر تحديث حالة الرحلة.";
+    status = { mode: "ready", message: `المزامنة غير متاحة الآن: ${reason}`, authReady: false };
+  }
+}
+
+export async function cancelCloudRideRequest(requestId: string): Promise<void> {
+  try {
+    const client = getSupabaseClient();
+    if (!client) return;
+    const { error } = await client.from("ride_requests").update({ status: "cancelled" }).eq("id", requestId);
+    if (error) throw error;
+  } catch {
+    status = { mode: "ready", message: "تعذّر مزامنة إلغاء الطلب؛ بقي محفوظًا على هذا الجهاز.", authReady: false };
+  }
+}
