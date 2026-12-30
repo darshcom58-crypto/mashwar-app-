@@ -51,7 +51,7 @@ export default function HomeScreen() {
         <View style={styles.header}>
           <View style={styles.brandRow}>
             <View style={styles.brandMark}><Text style={styles.brandGlyph}>م</Text></View>
-            <View><Text style={styles.brandName}>مشوار</Text><Text style={styles.brandCaption}>اتفقوا على أجرة تناسبكم</Text></View>
+            <View><Text style={styles.brandName}>مشوارك</Text><Text style={styles.brandCaption}>اتفقوا على أجرة تناسبكم</Text></View>
           </View>
           <Pressable style={styles.profileIcon} onPress={() => setPanel("profile")}><Text style={styles.profileIconText}>{state.mode === "driver" ? "س" : "ر"}</Text></Pressable>
         </View>
@@ -61,12 +61,12 @@ export default function HomeScreen() {
           <Pressable onPress={() => { app.setMode("driver"); setPanel("home"); setNotice(""); }} style={[styles.modeButton, state.mode === "driver" && styles.modeActive]}><Text style={[styles.modeText, state.mode === "driver" && styles.modeTextActive]}>سائق</Text></Pressable>
         </View>
 
-        {app.storageWarning && <View style={styles.warning}><Text style={styles.warningText}>تعذر حفظ بعض البيانات. التطبيق ما زال يعمل على هذا الجهاز.</Text></View>}
+        {!app.backendReady && <View style={styles.warning}><Text style={styles.warningText}>{app.storageWarning ? "تعذر الاتصال بـ Supabase أو لم تُضبط إعداداته. أضف رابط المشروع ومفتاحه العام ثم أعد المحاولة." : "جارٍ الاتصال بالخدمة…"}</Text></View>}
         {notice ? <Pressable onPress={() => setNotice("")} style={styles.notice}><Text style={styles.noticeText}>{notice}</Text></Pressable> : null}
 
         {panel === "profile" ? (
           <View style={styles.panelContent}>
-            <SectionHeading eyebrow="حسابك على هذا الجهاز" title="ملف السائق" detail="معلومات تجريبية محلية، بدون تسجيل دخول." />
+            <SectionHeading eyebrow="حسابك على هذا الجهاز" title="ملف السائق" detail="ملفك محفوظ في قاعدة البيانات المرتبطة بالتطبيق." />
             <View style={styles.card}>
               <Field label="الاسم" value={state.driver.name} placeholder="اسم السائق" onChangeText={(name) => app.setDriver({ ...state.driver, name })} />
               <Field label="رقم الهاتف" value={state.driver.phone} placeholder="01xxxxxxxxx" keyboardType="phone-pad" onChangeText={(phone) => app.setDriver({ ...state.driver, phone })} />
@@ -77,7 +77,7 @@ export default function HomeScreen() {
           </View>
         ) : panel === "history" ? (
           <View style={styles.panelContent}>
-            <SectionHeading eyebrow="ملخص السائق" title="الرحلات والأرباح" detail="السجل محفوظ محليًا على هذا الجهاز." />
+            <SectionHeading eyebrow="ملخص السائق" title="الرحلات والأرباح" detail="الرحلات المكتملة المسجلة في حسابك." />
             <View style={styles.statsRow}>
               <StatCard label="رحلات مكتملة" value={String(state.history.length)} icon="✓" />
               <StatCard label="إجمالي الدخل" value={formatEgp(earnings)} icon="ج" />
@@ -107,14 +107,14 @@ export default function HomeScreen() {
                 <Pressable onPress={() => setFareInput(String(suggestedFare))} style={styles.suggestion}><Text style={styles.suggestionText}>اقتراح تقريبي: {formatEgp(suggestedFare)} · اضغط للتطبيق</Text></Pressable>
               </View>
               <PrimaryButton label="اطلب المشوار" sublabel="هنوصّل طلبك للسائقين" onPress={createRide} />
-              <Text style={styles.demoNote}>نسخة تجريبية: هتظهر عروض سائقين افتراضيين خلال ثوانٍ.</Text>
+              <Text style={styles.demoNote}></Text>
             </> : <>
               <SectionHeading eyebrow={activeRide.status === "searching" ? "طلبك وصل للسائقين" : "رحلتك ماشية"} title={activeRide.status === "searching" ? "اختار العرض المناسب" : statusLabel || "تفاصيل الرحلة"} detail={`${activeRide.pickup.name} ← ${activeRide.destination.name}`} />
               <View style={styles.liveMap}><RouteMap pickup={activeRide.pickup} destination={activeRide.destination} pointToSelect={"pickup"} onSelect={() => undefined} /></View>
               <View style={styles.tripSummary}><View><Text style={styles.summaryCaption}>سعرك المقترح</Text><Text style={styles.summaryPrice}>{formatEgp(activeRide.passengerFare)}</Text></View><View style={styles.summaryDivider} /><View><Text style={styles.summaryCaption}>المسافة</Text><Text style={styles.summaryValue}>{activeRide.distanceKm.toFixed(1)} كم</Text></View><View style={styles.summaryCash}><Text style={styles.cashPillText}>كاش</Text></View></View>
               {activeRide.status === "searching" ? <>
                 <Text style={styles.offersTitle}>عروض السائقين <Text style={styles.offersCount}>{activeRide.offers.length}/٣</Text></Text>
-                {activeRide.offers.length === 0 ? <View style={styles.waitCard}><ActivityIndicator color={C.forest} /><Text style={styles.waitText}>بندور على سائقين قريبين…</Text><Text style={styles.waitSubtext}>محاكي السائقين هيبعت عروض تجريبية تلقائيًا.</Text></View> : activeRide.offers.map((offer) => <OfferCard key={offer.id} offer={offer} selected={false} onAccept={() => { app.acceptOffer(offer); setNotice(`قبلت عرض ${offer.driverName}.`); }} />)}
+                {activeRide.offers.length === 0 ? <View style={styles.waitCard}><ActivityIndicator color={C.forest} /><Text style={styles.waitText}>بندور على سائقين قريبين…</Text><Text style={styles.waitSubtext}>ستظهر العروض الحقيقية عند إرسالها من السائقين.</Text></View> : activeRide.offers.map((offer) => <OfferCard key={offer.id} offer={offer} selected={false} onAccept={() => { app.acceptOffer(offer); setNotice(`قبلت عرض ${offer.driverName}.`); }} />)}
                 <SecondaryButton label="إلغاء الطلب" onPress={() => { app.cancelRide(); setNotice("تم إلغاء الطلب."); }} destructive />
               </> : <>
                 <TrackingSteps activeIndex={stageIndex} />
@@ -126,7 +126,7 @@ export default function HomeScreen() {
         ) : (
           <View style={styles.panelContent}>
             <View style={styles.driverWelcome}><Text style={styles.driverWelcomeEyebrow}>مساحة السائق</Text><Text style={styles.driverWelcomeTitle}>أهلاً {state.driver.name.split(" ")[0] || "يا سائق"}</Text><Text style={styles.driverWelcomeCopy}>اختار طلبًا، واتفقوا على الأجرة مباشرة.</Text></View>
-            <Pressable onPress={() => app.setOnline(!state.online)} style={[styles.onlineCard, state.online && styles.onlineCardOn]}><View style={[styles.onlineDot, state.online && styles.onlineDotOn]} /><View style={{ flex: 1 }}><Text style={styles.onlineTitle}>{state.online ? "أنت متصل" : "أنت غير متصل"}</Text><Text style={styles.onlineSub}>{state.online ? "جاهز لاستقبال الطلبات التجريبية" : "اتصل عشان تظهر لك الطلبات"}</Text></View><Text style={[styles.onlineAction, state.online && styles.onlineActionOn]}>{state.online ? "إيقاف" : "اتصال"}</Text></Pressable>
+            <Pressable onPress={() => app.setOnline(!state.online)} style={[styles.onlineCard, state.online && styles.onlineCardOn]}><View style={[styles.onlineDot, state.online && styles.onlineDotOn]} /><View style={{ flex: 1 }}><Text style={styles.onlineTitle}>{state.online ? "أنت متصل" : "أنت غير متصل"}</Text><Text style={styles.onlineSub}>{state.online ? "جاهز لاستقبال طلبات الركاب" : "اتصل عشان تظهر لك الطلبات"}</Text></View><Text style={[styles.onlineAction, state.online && styles.onlineActionOn]}>{state.online ? "إيقاف" : "اتصال"}</Text></Pressable>
             <View style={styles.statsRow}><StatCard label="رحلات مكتملة" value={String(state.history.length)} icon="✓" /><StatCard label="إجمالي الدخل" value={formatEgp(earnings)} icon="ج" /></View>
             {activeRide?.status === "searching" && state.online ? <>
               <Text style={styles.sectionTitle}>طلب متاح بالقرب منك</Text>
@@ -134,7 +134,7 @@ export default function HomeScreen() {
               {activeRide.offers.filter((offer) => !offer.isBot).length > 0 && <View style={styles.notice}><Text style={styles.noticeText}>تم إرسال {activeRide.offers.filter((offer) => !offer.isBot).length} عرض للراكب. يمكنك قبول طلبه إذا فضّلت ذلك.</Text></View>}
             </> : activeRide && activeRide.status !== "searching" ? <>
               <Text style={styles.sectionTitle}>الرحلة النشطة</Text><View style={styles.requestCard}><Text style={styles.requestRoute}>{activeRide.pickup.name} ← {activeRide.destination.name}</Text><Text style={styles.requestMeta}>{statusLabel}</Text><Text style={styles.requestFare}>{formatEgp(activeRide.acceptedOffer?.amount || activeRide.passengerFare)}</Text>{activeRide.status !== "completed" && <PrimaryButton label={activeRide.status === "in_progress" ? "إنهاء الرحلة" : activeRide.status === "arrived" ? "بدء الرحلة" : "تأكيد الوصول"} onPress={app.advanceRide} />}{activeRide.status === "completed" && <Text style={styles.demoNote}>اكتملت الرحلة وأضيفت إلى سجل الأرباح.</Text>}</View>
-            </> : <EmptyState title={state.online ? "مفيش طلبات قريبة دلوقتي" : "اتصل لعرض الطلبات"} detail="للتجربة، اطلب رحلة من وضع الراكب على نفس الجهاز." />}
+            </> : <EmptyState title={state.online ? "مفيش طلبات قريبة دلوقتي" : "اتصل لعرض الطلبات"} detail="عند توفر طلبات فعلية ستظهر هنا تلقائيًا." />}
             <Pressable onPress={() => setPanel("profile")} style={styles.profileLink}><Text style={styles.profileLinkIcon}>◉</Text><View style={{ flex: 1 }}><Text style={styles.profileLinkTitle}>ملف السائق</Text><Text style={styles.profileLinkSub}>{state.driver.name} · {VEHICLES[state.driver.vehicle].label}</Text></View><Text style={styles.chevron}>‹</Text></Pressable>
           </View>
         )}
@@ -144,7 +144,7 @@ export default function HomeScreen() {
           <NavItem icon="▤" label="الرحلات" active={panel === "history"} onPress={() => setPanel("history")} />
           <NavItem icon="◉" label="ملفي" active={panel === "profile"} onPress={() => setPanel("profile")} />
         </View>
-        <Text style={styles.footer}>مشوار تجريبي · الأسعار بالجنيه المصري · الدفع نقدًا</Text>
+        <Text style={styles.footer}>مشوارك · الأسعار بالجنيه المصري · الدفع نقدًا</Text>
       </ScrollView>
     </KeyboardAvoidingView>
   );

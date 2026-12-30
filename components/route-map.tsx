@@ -31,7 +31,7 @@ function OfflineMap({ pointToSelect, onSelect }: Pick<Props, "pointToSelect" | "
 }
 
 export function RouteMap(props: Props) {
-  const [offline, setOffline] = useState(Platform.OS === "web");
+  const [offline, setOffline] = useState(true);
   const html = useMemo(() => MAP_HTML(props.pickup, props.destination), [props.pickup, props.destination]);
   if (Platform.OS !== "web" && !offline) {
     // Native import is kept dynamic so web preview remains independent from WebView's native module.
