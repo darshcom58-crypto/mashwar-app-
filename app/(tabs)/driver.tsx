@@ -7,7 +7,7 @@ import { useMashwarak } from "@/lib/mashwarak/store";
 import { acceptCloudRideRequest, fetchOpenRideRequests, submitDriverOffer, subscribeToOpenRideRequests, type CloudRideRequest } from "@/lib/mashwarak/supabase";
 
 export default function DriverScreen() {
-  const { user, driverVehicle, driverOnline, currentRide, history, backend, setDriverMode, setDriverOnline, setDriverVehicle, sendDriverCounterOffer, acceptDriverRequest, activateCloudRideAsDriver } = useMashwarak();
+  const { user, driverVehicle, driverOnline, currentRide, history, backend, setDriverOnline, setDriverVehicle, sendDriverCounterOffer, acceptDriverRequest, activateCloudRideAsDriver } = useMashwarak();
   const [manualPrice, setManualPrice] = useState("");
   const [offerSent, setOfferSent] = useState(false);
   const [remoteRequests, setRemoteRequests] = useState<CloudRideRequest[]>([]);
@@ -15,7 +15,7 @@ export default function DriverScreen() {
   const suggested = remoteRequest?.proposed_price ?? currentRide?.proposedPrice ?? 100;
   const earnings = history.filter((ride) => ride.status === "completed").reduce((sum, ride) => sum + ride.proposedPrice, 0);
 
-  useEffect(() => { setDriverMode(true); }, [setDriverMode]);
+  useEffect(() => { if (user?.role !== "driver") router.replace("/(tabs)" as never); }, [user?.role]);
 
   useEffect(() => {
     if (!driverOnline || backend.mode !== "ready") {
@@ -70,9 +70,9 @@ export default function DriverScreen() {
     <Page contentStyle={{ gap: 17, paddingBottom: 26 }}>
       <AppHeader title="وضع السائق" subtitle="طلبات قريبة وأرباحك" />
       {backend.mode === "demo" ? <DemoBanner message="طلبات وعروض تجريبية على هذا الجهاز؛ لن تصل لراكب حقيقي حتى إعداد Supabase." /> : null}
-      <View style={[styles.card, { backgroundColor: driverOnline ? "#F0F8E2" : COLORS.white }]}>
+      <View style={[styles.card, { backgroundColor: driverOnline ? COLORS.soft : COLORS.white }]}>
         <View style={styles.rowBetween}>
-          <View style={styles.row}><Switch value={driverOnline} onValueChange={setDriverOnline} trackColor={{ false: "#D6DCCF", true: COLORS.green }} thumbColor={driverOnline ? COLORS.greenDark : "#FFFFFF"} /><Text style={{ color: driverOnline ? COLORS.greenDark : COLORS.muted, fontWeight: "800", fontSize: 13 }}>{driverOnline ? "متصل" : "غير متصل"}</Text></View>
+          <View style={styles.row}><Switch value={driverOnline} onValueChange={setDriverOnline} trackColor={{ false: COLORS.line, true: COLORS.green }} thumbColor={driverOnline ? COLORS.greenDark : COLORS.white} /><Text style={{ color: driverOnline ? COLORS.greenDark : COLORS.muted, fontWeight: "800", fontSize: 13 }}>{driverOnline ? "متصل" : "غير متصل"}</Text></View>
           <View style={{ alignItems: "flex-end" }}><Text style={{ color: COLORS.ink, fontSize: 17, fontWeight: "800" }}>{driverOnline ? "أنت جاهز لاستقبال الطلبات" : "ابدأ الاتصال لاستقبال الطلبات"}</Text><Text style={styles.muted}>مرحبًا {user?.name || "يا سائق"}</Text></View>
         </View>
       </View>
@@ -88,15 +88,16 @@ export default function DriverScreen() {
           <View style={styles.rowBetween}><View style={styles.tag}><Text style={styles.tagText}>{remoteRequest ? "طلب مباشر • Supabase" : "طلب قريب • توضيحي"}</Text></View><Text style={{ fontSize: 16, color: COLORS.ink, fontWeight: "800" }}>مشوار جديد</Text></View>
           <View style={styles.row}><Icon name="radio-button-on" size={15} color={COLORS.greenDark} /><Text style={[styles.body, { flex: 1 }]}>{remoteRequest?.pickup_label ?? "ميدان التحرير، القاهرة"}</Text></View>
           <View style={styles.row}><Icon name="location" size={16} color={COLORS.ink} /><Text style={[styles.body, { flex: 1 }]}>{remoteRequest?.destination_label ?? "مدينة نصر، القاهرة"}</Text></View>
+          {remoteRequest?.scheduled_at ? <Text style={[styles.muted, { color: COLORS.greenDark }]}>حجز مسبق • {new Date(remoteRequest.scheduled_at).toLocaleString("ar-EG", { dateStyle: "medium", timeStyle: "short" })}</Text> : null}
           <View style={styles.rowBetween}><Text style={{ fontSize: 20, color: COLORS.greenDark, fontWeight: "900" }}>{suggested} ج.م</Text><Text style={styles.muted}>السعر المقترح من الراكب</Text></View>
-          {offerSent ? <Text style={{ textAlign: "right", color: COLORS.greenDark, fontSize: 12, fontWeight: "800" }}>تم إرسال عرضك التجريبي للراكب.</Text> : null}
+          {offerSent ? <Text style={{ textAlign: "right", color: COLORS.greenDark, fontSize: 12, fontWeight: "800" }}>{remoteRequest ? "تم إرسال عرضك للراكب؛ ويمكنه قبول السعر أو التفاوض." : "تم تسجيل عرض تجريبي على هذا الجهاز."}</Text> : null}
           <PrimaryButton title="قبول السعر فورًا" icon="checkmark-circle-outline" onPress={() => { void acceptRequest(); }} />
           <View style={styles.row}>
             <SecondaryButton title={`+10 ج • ${suggested + 10}`} onPress={() => counter(suggested + 10)} style={{ flex: 1 }} />
             <SecondaryButton title={`+20 ج • ${suggested + 20}`} onPress={() => counter(suggested + 20)} style={{ flex: 1 }} />
           </View>
           <View style={styles.row}>
-            <TextInput value={manualPrice} onChangeText={(value) => setManualPrice(value.replace(/[^0-9]/g, "").slice(0, 5))} keyboardType="number-pad" placeholder="سعر يدوي" placeholderTextColor="#98A093" style={{ minHeight: 46, flex: 1, borderRadius: 13, borderWidth: 1, borderColor: COLORS.line, backgroundColor: COLORS.bg, paddingHorizontal: 12, textAlign: "right", color: COLORS.ink }} />
+            <TextInput value={manualPrice} onChangeText={(value) => setManualPrice(value.replace(/[^0-9]/g, "").slice(0, 5))} keyboardType="number-pad" placeholder="سعر يدوي" placeholderTextColor={COLORS.muted} style={{ minHeight: 46, flex: 1, borderRadius: 13, borderWidth: 1, borderColor: COLORS.line, backgroundColor: COLORS.bg, paddingHorizontal: 12, textAlign: "right", color: COLORS.ink }} />
             <SecondaryButton title="إرسال السعر" onPress={() => counter(Number(manualPrice))} icon="paper-plane-outline" />
           </View>
         </View>

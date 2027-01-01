@@ -38,6 +38,14 @@ const env = {
   androidPackage: bundleId,
 };
 
+const cleanPublicValue = (value: string | undefined, fallback = "") => {
+  const trimmed = (value ?? "").trim();
+  if (!trimmed) return fallback;
+  const markdownUrl = trimmed.match(/https?:\/\/[^\s\])}>]+/i)?.[0];
+  if (markdownUrl) return markdownUrl.replace(/[),.;]+$/g, "");
+  return trimmed.replace(/^[\s\[({<"'`]+|[\s\])}>"'`]+$/g, "").trim();
+};
+
 // Expo serializes this browser-safe subset into native and web bundles. The server-only
 // MANUS_API_KEY and MANUS_JWT_SECRET must never enter this object.
 const publicRuntime = {
@@ -57,8 +65,8 @@ const publicRuntime = {
     process.env.EXPO_PUBLIC_APP_ID ??
     "",
   apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? "",
-  supabaseUrl: process.env.EXPO_PUBLIC_SUPABASE_URL ?? "",
-  supabaseAnonKey: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? "",
+  supabaseUrl: cleanPublicValue(process.env.EXPO_PUBLIC_SUPABASE_URL, "https://ogkdvjfnvnbemsyisdom.supabase.co"),
+  supabaseAnonKey: cleanPublicValue(process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY, "sb_publishable_iUrGzZ_bWN5a84Gekme0uA_Hz7xr2Te"),
 };
 
 const config: ExpoConfig = {
@@ -86,7 +94,7 @@ const config: ExpoConfig = {
     },
     predictiveBackGestureEnabled: false,
     package: env.androidPackage,
-    permissions: ["POST_NOTIFICATIONS", "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"],
+    permissions: ["POST_NOTIFICATIONS", "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "CAMERA"],
     intentFilters: [
       {
         action: "VIEW",
@@ -147,6 +155,12 @@ const config: ExpoConfig = {
         },
       },
     ],
+    "./plugins/with-startio",
+    ["expo-image-picker", {
+      photosPermission: "يحتاج مشوارك إلى الوصول للصور لاختيار صورة الملف الشخصي.",
+      cameraPermission: "يحتاج مشوارك إلى الكاميرا لالتقاط صورة الملف الشخصي.",
+      microphonePermission: false,
+    }],
   ],
   experiments: {
     typedRoutes: true,

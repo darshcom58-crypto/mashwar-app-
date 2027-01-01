@@ -1,21 +1,34 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { Appearance, View, useColorScheme as useSystemColorScheme } from "react-native";
+import { Appearance, View } from "react-native";
 import { colorScheme as nativewindColorScheme, vars } from "nativewind";
 
 import { SchemeColors, type ColorScheme } from "@/constants/theme";
+import { applyThemeColors } from "@/components/mashwarak/ui";
 
 type ThemeContextValue = {
   colorScheme: ColorScheme;
   setColorScheme: (scheme: ColorScheme) => void;
+  isDark: boolean;
+  toggleTheme: () => void;
 };
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
+const THEME_STORAGE_KEY = "mashwarak.theme.v1";
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const systemScheme = useSystemColorScheme() === "dark" ? "dark" : "light";
-  const [colorScheme, setColorSchemeState] = useState<ColorScheme>(systemScheme);
+  const [colorScheme, setColorSchemeState] = useState<ColorScheme>("dark");
+
+  useEffect(() => {
+    let active = true;
+    void AsyncStorage.getItem(THEME_STORAGE_KEY).then((saved) => {
+      if (active && (saved === "dark" || saved === "light")) setColorSchemeState(saved);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, []);
 
   const applyScheme = useCallback((scheme: ColorScheme) => {
+    applyThemeColors(scheme === "dark");
     nativewindColorScheme.set(scheme);
     Appearance.setColorScheme?.(scheme);
     if (typeof document !== "undefined") {
@@ -32,7 +45,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const setColorScheme = useCallback((scheme: ColorScheme) => {
     setColorSchemeState(scheme);
     applyScheme(scheme);
+    void AsyncStorage.setItem(THEME_STORAGE_KEY, scheme).catch(() => undefined);
   }, [applyScheme]);
+
+  const toggleTheme = useCallback(() => setColorScheme(colorScheme === "dark" ? "light" : "dark"), [colorScheme, setColorScheme]);
 
   useEffect(() => {
     applyScheme(colorScheme);
@@ -58,8 +74,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     () => ({
       colorScheme,
       setColorScheme,
+      isDark: colorScheme === "dark",
+      toggleTheme,
     }),
-    [colorScheme, setColorScheme],
+    [colorScheme, setColorScheme, toggleTheme],
   );
 
   return (
@@ -75,4 +93,9 @@ export function useThemeContext(): ThemeContextValue {
     throw new Error("useThemeContext must be used within ThemeProvider");
   }
   return ctx;
+}
+
+export function useAppTheme() {
+  const { colorScheme, setColorScheme, isDark, toggleTheme } = useThemeContext();
+  return { theme: colorScheme, setTheme: setColorScheme, isDark, toggleTheme };
 }

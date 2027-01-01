@@ -8,6 +8,8 @@ on:
       - "app/**"
       - "components/**"
       - "lib/**"
+      - "plugins/**"
+      - "supabase/**"
       - "assets/**"
       - "app.config.ts"
       - "package.json"

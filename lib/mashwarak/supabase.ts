@@ -12,18 +12,29 @@ export type CloudRideRequest = {
   proposed_price: number;
   service_type: string;
   vehicle_type: string;
+  scheduled_at?: string | null;
 };
 
 let supabase: SupabaseClient | null = null;
 let status: BackendStatus = { mode: "demo", message: "وضع التجربة: لم تُضبط خدمة المزامنة." };
 let initialization: Promise<BackendStatus> | null = null;
+const DEFAULT_SUPABASE_URL = "https://ogkdvjfnvnbemsyisdom.supabase.co";
+const DEFAULT_SUPABASE_KEY = "sb_publishable_iUrGzZ_bWN5a84Gekme0uA_Hz7xr2Te";
 
 function configuredValue(key: string): string {
-  const processValue = typeof process !== "undefined" ? process.env[key] : undefined;
+  const processValue = typeof process !== "undefined"
+    ? key === "EXPO_PUBLIC_SUPABASE_URL" ? process.env.EXPO_PUBLIC_SUPABASE_URL : process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY
+    : undefined;
   const extra = Constants.expoConfig?.extra as Record<string, unknown> | undefined;
   const extraKey = key.endsWith("_URL") ? "supabaseUrl" : "supabaseAnonKey";
   const extraValue = extra?.[extraKey];
-  return (processValue || (typeof extraValue === "string" ? extraValue : "")).trim();
+  const raw = processValue || (typeof extraValue === "string" ? extraValue : "");
+  const trimmed = raw.trim();
+  if (/URL$/.test(key)) {
+    const markdownUrl = trimmed.match(/https?:\/\/[^\s\])}>]+/i)?.[0];
+    return (markdownUrl ?? trimmed.replace(/^[\s\[({<"'`]+|[\s\])}>"'`]+$/g, "")).replace(/[),.;]+$/g, "").trim();
+  }
+  return trimmed.replace(/^[\s\[({<"'`]+|[\s\])}>"'`]+$/g, "").trim();
 }
 
 export function getSupabaseClient(): SupabaseClient | null { return supabase; }
@@ -33,20 +44,15 @@ export function initializeSupabaseSafely(): Promise<BackendStatus> {
   if (initialization) return initialization;
   initialization = (async () => {
     try {
-      const url = configuredValue("EXPO_PUBLIC_SUPABASE_URL");
-      const anonKey = configuredValue("EXPO_PUBLIC_SUPABASE_ANON_KEY");
-      if (!url || !anonKey) {
-        supabase = null;
-        status = { mode: "demo", message: "وضع التجربة: أضف إعدادات Supabase لتفعيل المزامنة." };
-        return status;
-      }
+      const url = configuredValue("EXPO_PUBLIC_SUPABASE_URL") || DEFAULT_SUPABASE_URL;
+      const anonKey = configuredValue("EXPO_PUBLIC_SUPABASE_ANON_KEY") || DEFAULT_SUPABASE_KEY;
       const parsed = new URL(url);
       if (!/^https?:$/.test(parsed.protocol) || parsed.hostname.length < 3 || anonKey.length < 20) {
         throw new Error("إعدادات Supabase غير صالحة.");
       }
       supabase = createClient(url, anonKey, {
         auth: { storage: AsyncStorage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
-        realtime: { params: { eventsPerSecond: 5 } },
+        realtime: { params: { eventsPerSecond: 5 }, heartbeatIntervalMs: 25000, reconnectAfterMs: (tries) => Math.min(tries * 1000, 10000) },
       });
       status = { mode: "ready", message: "تم إعداد Supabase؛ جارٍ التحقق من الجلسة.", authReady: false };
       return status;
@@ -83,8 +89,41 @@ export async function ensureAnonymousSession(): Promise<string | null> {
   }
 }
 
+export async function saveUserProfile(input: { name: string; phone: string; role: "rider" | "driver"; avatarUri?: string }): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error("خدمة Supabase غير متاحة على هذا الجهاز.");
+  const userId = await ensureAnonymousSession();
+  if (!userId) throw new Error("تعذر إنشاء جلسة مستخدم حالياً.");
+  let avatarUrl: string | null = input.avatarUri ?? null;
+  if (input.avatarUri?.startsWith("file://") || input.avatarUri?.startsWith("content://")) {
+    try {
+      const response = await fetch(input.avatarUri);
+      const file = await response.blob();
+      const extension = input.avatarUri.toLowerCase().split("?")[0].split(".").pop() || "jpg";
+      const contentType = file.type || (extension === "png" ? "image/png" : "image/jpeg");
+      const objectPath = `${userId}/avatar.${extension}`;
+      const { error: uploadError } = await client.storage.from("avatars").upload(objectPath, file, { contentType, upsert: true });
+      if (uploadError) throw uploadError;
+      avatarUrl = client.storage.from("avatars").getPublicUrl(objectPath).data.publicUrl;
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "تعذر رفع الصورة الشخصية.";
+      status = { mode: "ready", message: `تعذر رفع الصورة للسحابة، وسيبقى الملف محلياً: ${reason}`, authReady: true };
+      avatarUrl = null;
+    }
+  }
+  const { error } = await client.from("users").upsert({
+    id: userId,
+    display_name: input.name.trim(),
+    phone: input.phone,
+    role: input.role,
+    avatar_url: avatarUrl,
+  }, { onConflict: "id" });
+  if (error) throw error;
+  status = { mode: "ready", message: "تم حفظ الملف الشخصي في Supabase.", authReady: true };
+}
+
 export async function createCloudRideRequest(input: {
-  origin: string; destination: string; proposedPrice: number; service: string; vehicle: string; riderName: string;
+  origin: string; destination: string; proposedPrice: number; service: string; vehicle: string; riderName: string; scheduledAt?: string;
 }): Promise<string | null> {
   try {
     const client = getSupabaseClient();
@@ -101,6 +140,7 @@ export async function createCloudRideRequest(input: {
       proposed_price: input.proposedPrice,
       service_type: input.service,
       vehicle_type: input.vehicle,
+      scheduled_at: input.scheduledAt ?? null,
       status: "searching",
     }).select("id").single();
     if (error) throw error;
@@ -112,39 +152,59 @@ export async function createCloudRideRequest(input: {
   }
 }
 
+export async function submitRiderCounterOffer(requestId: string, price: number): Promise<boolean> {
+  try {
+    const client = getSupabaseClient();
+    const riderId = await ensureAnonymousSession();
+    if (!client || !riderId) return false;
+    const { data, error } = await client.from("ride_requests")
+      .update({ proposed_price: price })
+      .eq("id", requestId).eq("rider_id", riderId).eq("status", "searching")
+      .select("id").maybeSingle();
+    if (error) throw error;
+    return !!data?.id;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "تعذّر إرسال العرض المضاد.";
+    status = { mode: "ready", message: `لم تتم مزامنة العرض المضاد: ${reason}`, authReady: false };
+    return false;
+  }
+}
+
 export function subscribeToRideOffers(
   requestId: string,
   onOffer: (offer: { id: string; driverName: string; price: number; etaMinutes: number; rating: number; vehicle: string }) => void,
 ): () => void {
   const client = getSupabaseClient();
   if (!client) return () => undefined;
-  const channel = client.channel(`ride-offers-${requestId}`).on(
-    "postgres_changes",
-    { event: "INSERT", schema: "public", table: "ride_offers", filter: `ride_request_id=eq.${requestId}` },
-    ({ new: row }) => {
-      const item = row as Record<string, unknown>;
-      onOffer({
-        id: String(item.id), driverName: String(item.driver_name ?? "سائق قريب"),
-        price: Number(item.offered_price ?? 0), etaMinutes: Number(item.eta_minutes ?? 5),
-        rating: Number(item.driver_rating ?? 5), vehicle: String(item.vehicle_type ?? "car"),
-      });
-    },
-  ).subscribe();
-  return () => { void client.removeChannel(channel); };
+  try {
+    const channel = client.channel(`ride-offers-${requestId}`).on(
+      "postgres_changes",
+      { event: "*", schema: "public", table: "ride_offers", filter: `ride_request_id=eq.${requestId}` },
+      ({ new: row }) => {
+        try {
+          const item = row as Record<string, unknown>;
+          onOffer({ id: String(item.id), driverName: String(item.driver_name ?? "سائق قريب"), price: Number(item.offered_price ?? 0), etaMinutes: Number(item.eta_minutes ?? 5), rating: Number(item.driver_rating ?? 5), vehicle: String(item.vehicle_type ?? "car") });
+        } catch { /* Ignore malformed realtime payloads. */ }
+      },
+    ).subscribe();
+    return () => { try { void client.removeChannel(channel).catch(() => undefined); } catch { /* Best effort cleanup. */ } };
+  } catch { return () => undefined; }
 }
 
 export function subscribeToRideState(requestId: string, onStatus: (status: string, rideId: string) => void): () => void {
   const client = getSupabaseClient();
   if (!client) return () => undefined;
-  const channel = client.channel(`ride-state-${requestId}`).on(
-    "postgres_changes",
-    { event: "UPDATE", schema: "public", table: "rides", filter: `ride_request_id=eq.${requestId}` },
-    ({ new: row }) => {
-      const item = row as Record<string, unknown>;
-      if (typeof item.status === "string") onStatus(item.status, String(item.id ?? ""));
-    },
-  ).subscribe();
-  return () => { void client.removeChannel(channel); };
+  try {
+    const channel = client.channel(`ride-state-${requestId}`).on(
+      "postgres_changes",
+      { event: "UPDATE", schema: "public", table: "rides", filter: `ride_request_id=eq.${requestId}` },
+      ({ new: row }) => {
+        try { const item = row as Record<string, unknown>; if (typeof item.status === "string") onStatus(item.status, String(item.id ?? "")); }
+        catch { /* Ignore malformed realtime payloads. */ }
+      },
+    ).subscribe();
+    return () => { try { void client.removeChannel(channel).catch(() => undefined); } catch { /* Best effort cleanup. */ } };
+  } catch { return () => undefined; }
 }
 
 export async function fetchOpenRideRequests(displayName: string, vehicle: string): Promise<CloudRideRequest[]> {
@@ -158,7 +218,7 @@ export async function fetchOpenRideRequests(displayName: string, vehicle: string
     );
     if (profileError) throw profileError;
     const { data, error } = await client.from("ride_requests")
-      .select("id,rider_id,pickup_label,destination_label,proposed_price,service_type,vehicle_type")
+      .select("id,rider_id,pickup_label,destination_label,proposed_price,service_type,vehicle_type,scheduled_at")
       .eq("status", "searching").order("created_at", { ascending: false }).limit(10);
     if (error) throw error;
     return (data ?? []) as CloudRideRequest[];
@@ -170,18 +230,21 @@ export async function fetchOpenRideRequests(displayName: string, vehicle: string
 export function subscribeToOpenRideRequests(onRequest: (request: CloudRideRequest) => void): () => void {
   const client = getSupabaseClient();
   if (!client) return () => undefined;
+  try {
   const channel = client.channel("open-ride-requests").on(
-    "postgres_changes", { event: "INSERT", schema: "public", table: "ride_requests" }, ({ new: row }) => {
+    "postgres_changes", { event: "*", schema: "public", table: "ride_requests" }, ({ new: row }) => {
       const item = row as Record<string, unknown>;
       if (item.status !== "searching") return;
-      onRequest({
+      try { onRequest({
         id: String(item.id), rider_id: String(item.rider_id), pickup_label: String(item.pickup_label ?? ""),
         destination_label: String(item.destination_label ?? ""), proposed_price: Number(item.proposed_price ?? 0),
-        service_type: String(item.service_type ?? "city"), vehicle_type: String(item.vehicle_type ?? "car"),
-      });
+            service_type: String(item.service_type ?? "city"), vehicle_type: String(item.vehicle_type ?? "car"),
+            scheduled_at: typeof item.scheduled_at === "string" ? item.scheduled_at : null,
+      }); } catch { /* Ignore malformed realtime payloads. */ }
     },
   ).subscribe();
-  return () => { void client.removeChannel(channel); };
+  return () => { try { void client.removeChannel(channel).catch(() => undefined); } catch { /* Best effort cleanup. */ } };
+  } catch { return () => undefined; }
 }
 
 export async function submitDriverOffer(input: { requestId: string; displayName: string; vehicle: string; price: number }): Promise<string | null> {

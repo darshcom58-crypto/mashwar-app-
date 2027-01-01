@@ -7,16 +7,21 @@ import { SideMenu } from "@/components/mashwarak/SideMenu";
 import { AppHeader, Chip, COLORS, DemoBanner, Icon, Page, PrimaryButton, SectionTitle, styles } from "@/components/mashwarak/ui";
 import { SERVICES, VEHICLES, haversineKm, type ServiceType, type VehicleType } from "@/lib/mashwarak/domain";
 import { useMashwarak } from "@/lib/mashwarak/store";
+import DriverScreen from "@/app/(tabs)/driver";
 
 const DEFAULT_ORIGIN = { latitude: 30.0444, longitude: 31.2357 };
 const DEFAULT_DESTINATION = { latitude: 30.0611, longitude: 31.3275 };
+const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+const localDateString = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 
-export default function HomeScreen() {
+function RiderHomeScreen() {
   const { user, backend, service, vehicle, setService, setVehicle, requestRide } = useMashwarak();
   const [menuVisible, setMenuVisible] = useState(false);
   const [origin, setOrigin] = useState("ميدان التحرير، القاهرة");
   const [destination, setDestination] = useState("مدينة نصر، القاهرة");
   const [price, setPrice] = useState("100");
+  const [scheduleDate, setScheduleDate] = useState(localDateString(tomorrow));
+  const [scheduleTime, setScheduleTime] = useState("10:00");
   const [coordinate, setCoordinate] = useState(DEFAULT_ORIGIN);
   const distanceKm = useMemo(() => haversineKm(coordinate, DEFAULT_DESTINATION) * 1.25, [coordinate]);
 
@@ -45,7 +50,16 @@ export default function HomeScreen() {
       Alert.alert("السعر غير مناسب", "اقترح أجرة تبدأ من 10 جنيهات.");
       return;
     }
-    requestRide({ origin: origin.trim(), destination: destination.trim(), proposedPrice: fare, service, vehicle });
+    let scheduledAt: string | undefined;
+    if (service === "prebook") {
+      const scheduledDate = new Date(`${scheduleDate}T${scheduleTime}:00`);
+      if (Number.isNaN(scheduledDate.getTime()) || scheduledDate.getTime() < Date.now() + 10 * 60 * 1000) {
+        Alert.alert("موعد غير صالح", "اختر تاريخاً ووقتاً مستقبليين للحجز المسبق.");
+        return;
+      }
+      scheduledAt = scheduledDate.toISOString();
+    }
+    requestRide({ origin: origin.trim(), destination: destination.trim(), proposedPrice: fare, service, vehicle, scheduledAt });
     router.push("/offers" as never);
   };
 
@@ -80,13 +94,22 @@ export default function HomeScreen() {
         {SERVICES.map((item) => {
           const selected = service === item.id;
           return (
-            <Pressable key={item.id} onPress={() => setService(item.id as ServiceType)} style={{ width: 115, minHeight: 89, borderRadius: 17, padding: 12, borderWidth: 1, borderColor: selected ? COLORS.green : COLORS.line, backgroundColor: selected ? "#F0F8E2" : COLORS.white, alignItems: "flex-end", justifyContent: "space-between" }}>
+            <Pressable key={item.id} onPress={() => setService(item.id as ServiceType)} style={{ width: 115, minHeight: 89, borderRadius: 17, padding: 12, borderWidth: 1, borderColor: selected ? COLORS.green : COLORS.line, backgroundColor: selected ? COLORS.soft : COLORS.white, alignItems: "flex-end", justifyContent: "space-between" }}>
               <Icon name={item.icon as never} size={21} color={selected ? COLORS.greenDark : COLORS.muted} />
               <View style={{ alignItems: "flex-end" }}><Text style={{ color: COLORS.ink, fontSize: 12, fontWeight: "800" }}>{item.title}</Text><Text style={{ color: COLORS.muted, fontSize: 9, marginTop: 3 }}>{item.subtitle}</Text></View>
             </Pressable>
           );
         })}
       </ScrollView>
+
+      {service === "prebook" ? <View style={[styles.card, { gap: 11 }]}>
+        <Text style={{ color: COLORS.ink, fontWeight: "800", textAlign: "right" }}>موعد الحجز المسبق</Text>
+        <View style={styles.row}>
+          <TextInput value={scheduleTime} onChangeText={setScheduleTime} placeholder="10:00" keyboardType="numbers-and-punctuation" style={{ flex: 1, minHeight: 44, borderWidth: 1, borderColor: COLORS.line, borderRadius: 12, paddingHorizontal: 10, textAlign: "center", color: COLORS.ink, backgroundColor: COLORS.bg }} />
+          <TextInput value={scheduleDate} onChangeText={setScheduleDate} placeholder="YYYY-MM-DD" keyboardType="numbers-and-punctuation" style={{ flex: 1.3, minHeight: 44, borderWidth: 1, borderColor: COLORS.line, borderRadius: 12, paddingHorizontal: 10, textAlign: "center", color: COLORS.ink, backgroundColor: COLORS.bg }} />
+        </View>
+        <Text style={styles.muted}>التاريخ بصيغة YYYY-MM-DD والوقت بصيغة 24 ساعة.</Text>
+      </View> : null}
 
       <SectionTitle title="نوع المركبة" />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 2 }}>
@@ -102,8 +125,13 @@ export default function HomeScreen() {
         <View style={styles.rowBetween}><Text style={{ color: COLORS.muted, fontSize: 12 }}>جنيه مصري</Text><Text style={{ color: COLORS.greenDark, fontSize: 12, fontWeight: "800" }}>EGP</Text></View>
       </View>
       <PrimaryButton title="اعرض طلبي على السائقين" icon="search" onPress={submitRequest} />
-      <Text style={{ color: COLORS.muted, textAlign: "center", fontSize: 10, marginTop: -9 }}>تجربة توضيحية — لا يتم إرسال طلب حقيقي إلى سائق حتى إعداد Supabase.</Text>
+      <Text style={{ color: COLORS.muted, textAlign: "center", fontSize: 10, marginTop: -9 }}>{backend.mode === "ready" && backend.authReady ? "سيظهر طلبك للسائقين المتصلين، ويمكن التفاوض على السعر مباشرة." : "وضع محلي مؤقت — ستُزامن الطلبات فور تفعيل اتصال Supabase وتسجيل الدخول."}</Text>
       <SideMenu visible={menuVisible} onClose={() => setMenuVisible(false)} />
     </Page>
   );
+}
+
+export default function HomeScreen() {
+  const { user } = useMashwarak();
+  return user?.role === "driver" ? <DriverScreen /> : <RiderHomeScreen />;
 }

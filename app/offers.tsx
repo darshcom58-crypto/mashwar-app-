@@ -4,6 +4,7 @@ import { Alert, Text, TextInput, View } from "react-native";
 import { AppHeader, COLORS, DemoBanner, Icon, Page, PrimaryButton, SecondaryButton, styles } from "@/components/mashwarak/ui";
 import { VEHICLES } from "@/lib/mashwarak/domain";
 import { useMashwarak } from "@/lib/mashwarak/store";
+import { submitRiderCounterOffer } from "@/lib/mashwarak/supabase";
 
 export default function OffersScreen() {
   const { currentRide, backend, acceptOffer, addCounterOffer } = useMashwarak();
@@ -12,13 +13,19 @@ export default function OffersScreen() {
   if (!currentRide) {
     return <Page><AppHeader title="عروض السائقين" /><Text style={styles.body}>لا يوجد طلب نشط الآن.</Text><PrimaryButton title="العودة للرئيسية" onPress={() => router.replace("/(tabs)" as never)} /></Page>;
   }
-  const sendCounter = (offerId: string, price: number) => {
+  const sendCounter = async (offerId: string, price: number) => {
     if (!Number.isFinite(price) || price < 10) {
       Alert.alert("السعر غير مناسب", "أدخل سعرًا لا يقل عن 10 جنيهات.");
       return;
     }
     addCounterOffer(offerId, price);
-    Alert.alert("تم إرسال العرض", "هذا تفاعل تجريبي؛ سيظهر قبول السائق بعد تفعيل المزامنة مع سائق متصل.");
+    if (currentRide.cloudRequestId) {
+      const synced = await submitRiderCounterOffer(currentRide.cloudRequestId, price);
+      Alert.alert(synced ? "تم إرسال عرضك المضاد" : "حُفظ العرض محلياً فقط",
+        synced ? "سيصل تحديث السعر إلى السائقين المتصلين مباشرة." : "تعذر الاتصال بخدمة المزامنة؛ بقي السعر محدثاً على هذا الجهاز.");
+    } else {
+      Alert.alert("تم تحديث عرضك", "سيظهر السعر المضاد محلياً إلى أن تتصل خدمة Supabase.");
+    }
   };
   return (
     <Page contentStyle={{ gap: 16, paddingBottom: 28 }}>
@@ -45,12 +52,12 @@ export default function OffersScreen() {
             </View>
             <PrimaryButton title="قبول السعر واختيار السائق" icon="checkmark-circle-outline" onPress={() => { acceptOffer(offer.id); router.replace("/ride" as never); }} />
             <View style={styles.row}>
-              <SecondaryButton title="+10 ج" onPress={() => sendCounter(offer.id, offer.price + 10)} style={{ flex: 1 }} />
-              <SecondaryButton title="+20 ج" onPress={() => sendCounter(offer.id, offer.price + 20)} style={{ flex: 1 }} />
+            <SecondaryButton title="+10 ج" onPress={() => { void sendCounter(offer.id, offer.price + 10); }} style={{ flex: 1 }} />
+            <SecondaryButton title="+20 ج" onPress={() => { void sendCounter(offer.id, offer.price + 20); }} style={{ flex: 1 }} />
             </View>
             <View style={styles.row}>
               <TextInput value={manualPrice} onChangeText={(value) => setManualPrice(value.replace(/[^0-9]/g, "").slice(0, 5))} keyboardType="number-pad" placeholder="سعر يدوي" placeholderTextColor="#98A093" style={{ minHeight: 46, flex: 1, borderRadius: 13, borderWidth: 1, borderColor: COLORS.line, backgroundColor: COLORS.bg, paddingHorizontal: 12, textAlign: "right", color: COLORS.ink }} />
-              <SecondaryButton title="إرسال عرض" onPress={() => sendCounter(offer.id, Number(manualPrice))} icon="paper-plane-outline" />
+              <SecondaryButton title="إرسال عرض" onPress={() => { void sendCounter(offer.id, Number(manualPrice)); }} icon="paper-plane-outline" />
             </View>
           </View>
         );

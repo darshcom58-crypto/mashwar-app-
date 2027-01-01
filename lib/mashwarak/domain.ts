@@ -1,4 +1,4 @@
-export type ServiceType = "city" | "travel" | "delivery" | "cargo";
+export type ServiceType = "city" | "travel" | "delivery" | "cargo" | "prebook";
 export type VehicleType = "car" | "tuktuk" | "minibus" | "motorcycle";
 export type RideStatus =
   | "searching"
@@ -8,7 +8,7 @@ export type RideStatus =
   | "completed"
   | "cancelled";
 
-export type UserProfile = { name: string; phone?: string };
+export type UserProfile = { name: string; phone: string; role: "rider" | "driver"; avatarUri?: string };
 export type RideOffer = {
   id: string;
   driverName: string;
@@ -32,6 +32,7 @@ export type Ride = {
   cloudRideId?: string;
   rating?: number;
   createdAt: number;
+  scheduledAt?: string;
 };
 
 export const SERVICES: { id: ServiceType; title: string; subtitle: string; icon: string }[] = [
@@ -39,6 +40,7 @@ export const SERVICES: { id: ServiceType; title: string; subtitle: string; icon:
   { id: "travel", title: "سفر", subtitle: "بين المدن", icon: "bus" },
   { id: "delivery", title: "توصيل", subtitle: "مندوب يوصل طلبك", icon: "cube" },
   { id: "cargo", title: "شحن", subtitle: "للأغراض الكبيرة", icon: "archive" },
+  { id: "prebook", title: "حجز مسبق", subtitle: "حدد موعد مشوارك", icon: "calendar" },
 ];
 
 export const VEHICLES: { id: VehicleType; title: string; icon: string }[] = [
@@ -108,6 +110,7 @@ export function makeDemoRide(input: {
   proposedPrice: number;
   service: ServiceType;
   vehicle: VehicleType;
+  scheduledAt?: string;
 }): Ride {
   return {
     ...input,

@@ -5,9 +5,9 @@ import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import "react-native-reanimated";
-import { Platform } from "react-native";
+import { Platform, View } from "react-native";
 import "@/lib/_core/nativewind-pressable";
-import { ThemeProvider } from "@/lib/theme-provider";
+import { ThemeProvider, useAppTheme } from "@/lib/theme-provider";
 import {
   SafeAreaFrameContext,
   SafeAreaInsetsContext,
@@ -21,6 +21,8 @@ import { initManusRuntime, subscribeSafeAreaInsets } from "@/lib/_core/manus-run
 import * as SplashScreen from "expo-splash-screen";
 import { initializeSupabaseSafely } from "@/lib/mashwarak/supabase";
 import { MashwarakProvider } from "@/lib/mashwarak/store";
+import { StartIoBanner } from "@/components/mashwarak/StartIoBanner";
+import { COLORS } from "@/components/mashwarak/ui";
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -28,8 +30,31 @@ const DEFAULT_WEB_INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 const DEFAULT_WEB_FRAME: Rect = { x: 0, y: 0, width: 0, height: 0 };
 
 export const unstable_settings = {
-  anchor: "(tabs)",
+  anchor: "index",
 };
+
+function AppNavigation() {
+  const { isDark } = useAppTheme();
+  return (
+    <>
+      <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
+        <Stack screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="index" />
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="offers" />
+          <Stack.Screen name="ride" />
+          <Stack.Screen name="settings" />
+          <Stack.Screen name="safety" />
+          <Stack.Screen name="support" />
+          <Stack.Screen name="notifications" />
+          <Stack.Screen name="oauth/callback" />
+        </Stack>
+      </View>
+      <StartIoBanner />
+      <StatusBar style={isDark ? "light" : "dark"} />
+    </>
+  );
+}
 
 export default function RootLayout() {
   const initialInsets = initialWindowMetrics?.insets ?? DEFAULT_WEB_INSETS;
@@ -98,21 +123,7 @@ export default function RootLayout() {
       <MashwarakProvider>
         <trpc.Provider client={trpcClient} queryClient={queryClient}>
           <QueryClientProvider client={queryClient}>
-          {/* Default to hiding native headers so raw route segments don't appear (e.g. "(tabs)", "products/[id]"). */}
-          {/* If a screen needs the native header, explicitly enable it and set a human title via Stack.Screen options. */}
-          {/* in order for ios apps tab switching to work properly, use presentation: "fullScreenModal" for login page, whenever you decide to use presentation: "modal*/}
-          <Stack screenOptions={{ headerShown: false }}>
-              <Stack.Screen name="index" />
-              <Stack.Screen name="(tabs)" />
-              <Stack.Screen name="offers" />
-              <Stack.Screen name="ride" />
-              <Stack.Screen name="settings" />
-              <Stack.Screen name="safety" />
-              <Stack.Screen name="support" />
-              <Stack.Screen name="notifications" />
-              <Stack.Screen name="oauth/callback" />
-            </Stack>
-            <StatusBar style="dark" />
+            <AppNavigation />
           </QueryClientProvider>
         </trpc.Provider>
       </MashwarakProvider>

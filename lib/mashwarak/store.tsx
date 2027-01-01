@@ -49,7 +49,7 @@ const DEFAULT_STATE: PersistedState = {
   driverOnline: false,
 };
 
-type RideInput = { origin: string; destination: string; proposedPrice: number; service: ServiceType; vehicle: VehicleType };
+type RideInput = { origin: string; destination: string; proposedPrice: number; service: ServiceType; vehicle: VehicleType; scheduledAt?: string };
 
 type MashwarakContextValue = PersistedState & {
   hydrated: boolean;
@@ -86,7 +86,11 @@ export function MashwarakProvider({ children }: { children: React.ReactNode }) {
         if (active && value) {
           try {
             const restored = JSON.parse(value) as Partial<PersistedState>;
-            setState({ ...DEFAULT_STATE, ...restored, driverOnline: false });
+            const restoredUser = restored.user as UserProfile | null | undefined;
+            const validUser = restoredUser && /^01\d{9}$/.test(restoredUser.phone ?? "") &&
+              !!restoredUser.role && !!restoredUser.name?.trim() &&
+              (restoredUser.role !== "driver" || !!restoredUser.avatarUri);
+            setState({ ...DEFAULT_STATE, ...restored, user: validUser ? restoredUser : null, driverOnline: false });
           } catch {
             void AsyncStorage.removeItem(STORAGE_KEY);
           }
@@ -117,6 +121,7 @@ export function MashwarakProvider({ children }: { children: React.ReactNode }) {
       proposedPrice: ride.proposedPrice,
       service: ride.service,
       vehicle: ride.vehicle,
+      scheduledAt: ride.scheduledAt,
       riderName: state.user?.name || "راكب مشوارك",
     }).then((requestId) => {
       if (!active) return;
@@ -143,8 +148,11 @@ export function MashwarakProvider({ children }: { children: React.ReactNode }) {
           vehicle: (offer.vehicle as VehicleType) || "car", price: offer.price,
           etaMinutes: offer.etaMinutes, trips: 0,
         };
-        if (current.currentRide.offers.some((existing) => existing.id === mapped.id)) return current;
-        return { ...current, currentRide: { ...current.currentRide, offers: [...current.currentRide.offers, mapped] } };
+        const existing = current.currentRide.offers.some((item) => item.id === mapped.id);
+        const offers = existing
+          ? current.currentRide.offers.map((item) => item.id === mapped.id ? mapped : item)
+          : [...current.currentRide.offers, mapped];
+        return { ...current, currentRide: { ...current.currentRide, offers } };
       });
     });
     const unsubscribeState = subscribeToRideState(ride.cloudRequestId, (status, rideId) => {
@@ -169,10 +177,9 @@ export function MashwarakProvider({ children }: { children: React.ReactNode }) {
     setDriverMode: (driverMode) => setState((current) => ({ ...current, driverMode })),
     setDriverOnline: (driverOnline) => setState((current) => ({ ...current, driverOnline })),
     requestRide: (input) => setState((current) => ({ ...current, currentRide: makeDemoRide(input) })),
-    addCounterOffer: (offerId, amount) => setState((current) => {
+    addCounterOffer: (_offerId, amount) => setState((current) => {
       if (!current.currentRide) return current;
-      const offers = current.currentRide.offers.map((offer) => offer.id === offerId ? { ...offer, price: Math.max(0, amount) } : offer);
-      return { ...current, currentRide: { ...current.currentRide, offers } };
+      return { ...current, currentRide: { ...current.currentRide, proposedPrice: Math.max(0, amount) } };
     }),
     acceptOffer: (offerId) => {
       const currentRide = state.currentRide;
