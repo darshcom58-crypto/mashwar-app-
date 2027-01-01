@@ -37,12 +37,19 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+          EXPECTED_SUPABASE_URL: https://cbyhwaosnikstkobxhsc.supabase.co
+          EXPECTED_SUPABASE_KEY_SHA256: ab54a4a9e699cf01482bfaed7b8f933b91cc4a081e37e91cb8173a21aa7f861b
         run: |
-          if [[ -n "$SUPABASE_URL" && -n "$SUPABASE_ANON_KEY" ]]; then
-            echo "Supabase build configuration is available."
-          else
-            echo "::warning::Supabase build configuration is incomplete; the APK will use local demo mode."
+          if [[ -z "$SUPABASE_URL" || -z "$SUPABASE_ANON_KEY" ]]; then
+            echo "::error::Supabase Actions secrets are missing; set the project URL and publishable key before building."
+            exit 1
           fi
+          ACTUAL_KEY_SHA256="$(printf '%s' "$SUPABASE_ANON_KEY" | sha256sum | cut -d' ' -f1)"
+          if [[ "$SUPABASE_URL" != "$EXPECTED_SUPABASE_URL" || "$ACTUAL_KEY_SHA256" != "$EXPECTED_SUPABASE_KEY_SHA256" ]]; then
+            echo "::error::Supabase Actions secrets do not match the configured project; no APK was built."
+            exit 1
+          fi
+          echo "Supabase Actions secrets match the configured project."
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v4

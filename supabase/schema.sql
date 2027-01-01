@@ -48,6 +48,22 @@ create table if not exists public.ride_offers (
   unique (ride_request_id, driver_id)
 );
 
+-- An older prototype used public.rides with ride_status enum columns. Preserve
+-- those rows under a legacy name rather than colliding with the current schema.
+do $$
+begin
+  if to_regclass('public.rides') is not null
+     and not exists (
+       select 1 from information_schema.columns
+       where table_schema = 'public' and table_name = 'rides' and column_name = 'ride_request_id'
+     ) then
+    if to_regclass('public.legacy_rides_20261230') is not null then
+      raise exception 'Legacy public.rides still exists and legacy_rides_20261230 is already present; rename or back up the legacy table manually.';
+    end if;
+    alter table public.rides rename to legacy_rides_20261230;
+  end if;
+end $$;
+
 create table if not exists public.rides (
   id uuid primary key default gen_random_uuid(),
   ride_request_id uuid not null unique references public.ride_requests(id) on delete cascade,
@@ -151,19 +167,23 @@ create trigger ride_requests_updated_at before update on public.ride_requests fo
 drop trigger if exists rides_updated_at on public.rides;
 create trigger rides_updated_at before update on public.rides for each row execute function public.set_updated_at();
 
+grant select, insert, update on public.users, public.ride_requests, public.ride_offers, public.rides to authenticated;
+
 -- Realtime payloads include complete updated rows for the client state machine.
 alter table public.ride_offers replica identity full;
 alter table public.rides replica identity full;
 alter table public.ride_requests replica identity full;
 do $$
 begin
-  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'ride_requests') then
-    alter publication supabase_realtime add table public.ride_requests;
-  end if;
-  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'ride_offers') then
-    alter publication supabase_realtime add table public.ride_offers;
-  end if;
-  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'rides') then
-    alter publication supabase_realtime add table public.rides;
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'ride_requests') then
+      alter publication supabase_realtime add table public.ride_requests;
+    end if;
+    if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'ride_offers') then
+      alter publication supabase_realtime add table public.ride_offers;
+    end if;
+    if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'rides') then
+      alter publication supabase_realtime add table public.rides;
+    end if;
   end if;
 end $$;
