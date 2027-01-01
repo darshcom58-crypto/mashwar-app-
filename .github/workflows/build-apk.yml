@@ -40,6 +40,9 @@ jobs:
           EXPECTED_SUPABASE_URL: https://cbyhwaosnikstkobxhsc.supabase.co
           EXPECTED_SUPABASE_KEY_SHA256: ab54a4a9e699cf01482bfaed7b8f933b91cc4a081e37e91cb8173a21aa7f861b
         run: |
+          # Tolerate accidental whitespace / quotes / trailing slash when pasting secrets in the GitHub UI.
+          SUPABASE_URL="$(printf '%s' "$SUPABASE_URL" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's#/$##')"
+          SUPABASE_ANON_KEY="$(printf '%s' "$SUPABASE_ANON_KEY" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")"
           if [[ -z "$SUPABASE_URL" || -z "$SUPABASE_ANON_KEY" ]]; then
             echo "::error::Supabase Actions secrets are missing; set the project URL and publishable key before building."
             exit 1
@@ -50,6 +53,9 @@ jobs:
             exit 1
           fi
           echo "Supabase Actions secrets match the configured project."
+          # Use the cleaned values for the rest of the build.
+          echo "EXPO_PUBLIC_SUPABASE_URL=$SUPABASE_URL" >> "$GITHUB_ENV"
+          echo "EXPO_PUBLIC_SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY" >> "$GITHUB_ENV"
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
