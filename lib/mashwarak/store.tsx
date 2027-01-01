@@ -24,6 +24,7 @@ import {
   type CloudRideRequest,
   type BackendStatus,
 } from "@/lib/mashwarak/supabase";
+import { withTimeout, withTimeoutFallback } from "@/lib/mashwarak/async-timeout";
 
 const STORAGE_KEY = "mashwarak.state.v1";
 
@@ -54,6 +55,7 @@ type RideInput = { origin: string; destination: string; proposedPrice: number; s
 type MashwarakContextValue = PersistedState & {
   hydrated: boolean;
   backend: BackendStatus;
+  setBackendStatus: (status: BackendStatus) => void;
   login: (user: UserProfile) => void;
   logout: () => void;
   setService: (service: ServiceType) => void;
@@ -81,7 +83,7 @@ export function MashwarakProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    void AsyncStorage.getItem(STORAGE_KEY)
+    void withTimeoutFallback(() => AsyncStorage.getItem(STORAGE_KEY), null)
       .then((value) => {
         if (active && value) {
           try {
@@ -92,7 +94,7 @@ export function MashwarakProvider({ children }: { children: React.ReactNode }) {
               (restoredUser.role !== "driver" || !!restoredUser.avatarUri);
             setState({ ...DEFAULT_STATE, ...restored, user: validUser ? restoredUser : null, driverOnline: false });
           } catch {
-            void AsyncStorage.removeItem(STORAGE_KEY);
+            void withTimeout(() => AsyncStorage.removeItem(STORAGE_KEY), "تعذر حذف بيانات التطبيق التالفة.").catch(() => undefined);
           }
         }
       })
@@ -108,7 +110,7 @@ export function MashwarakProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!hydrated) return;
-    void AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(state)).catch(() => undefined);
+    void withTimeout(() => AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(state)), "تعذر حفظ بيانات التطبيق محلياً.").catch(() => undefined);
   }, [hydrated, state]);
 
   useEffect(() => {
@@ -169,6 +171,7 @@ export function MashwarakProvider({ children }: { children: React.ReactNode }) {
     ...state,
     hydrated,
     backend,
+    setBackendStatus: (next) => setBackend(next),
     login: (user) => setState((current) => ({ ...current, user })),
     logout: () => setState((current) => ({ ...current, user: null, currentRide: null, driverOnline: false })),
     setService: (service) => setState((current) => ({ ...current, service })),

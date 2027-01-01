@@ -5,6 +5,7 @@ import { colorScheme as nativewindColorScheme, vars } from "nativewind";
 
 import { SchemeColors, type ColorScheme } from "@/constants/theme";
 import { applyThemeColors } from "@/components/mashwarak/ui";
+import { withTimeout, withTimeoutFallback } from "@/lib/mashwarak/async-timeout";
 
 type ThemeContextValue = {
   colorScheme: ColorScheme;
@@ -21,7 +22,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    void AsyncStorage.getItem(THEME_STORAGE_KEY).then((saved) => {
+    void withTimeoutFallback(() => AsyncStorage.getItem(THEME_STORAGE_KEY), null).then((saved) => {
       if (active && (saved === "dark" || saved === "light")) setColorSchemeState(saved);
     }).catch(() => undefined);
     return () => { active = false; };
@@ -45,7 +46,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const setColorScheme = useCallback((scheme: ColorScheme) => {
     setColorSchemeState(scheme);
     applyScheme(scheme);
-    void AsyncStorage.setItem(THEME_STORAGE_KEY, scheme).catch(() => undefined);
+    void withTimeout(() => AsyncStorage.setItem(THEME_STORAGE_KEY, scheme), "تعذر حفظ تفضيل المظهر.").catch(() => undefined);
   }, [applyScheme]);
 
   const toggleTheme = useCallback(() => setColorScheme(colorScheme === "dark" ? "light" : "dark"), [colorScheme, setColorScheme]);

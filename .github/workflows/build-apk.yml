@@ -32,6 +32,18 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
+      - name: Check Supabase build configuration
+        shell: bash
+        env:
+          SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+        run: |
+          if [[ -n "$SUPABASE_URL" && -n "$SUPABASE_ANON_KEY" ]]; then
+            echo "Supabase build configuration is available."
+          else
+            echo "::warning::Supabase build configuration is incomplete; the APK will use local demo mode."
+          fi
+
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
         with:

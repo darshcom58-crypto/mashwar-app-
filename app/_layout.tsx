@@ -23,6 +23,7 @@ import { initializeSupabaseSafely } from "@/lib/mashwarak/supabase";
 import { MashwarakProvider } from "@/lib/mashwarak/store";
 import { StartIoBanner } from "@/components/mashwarak/StartIoBanner";
 import { COLORS } from "@/components/mashwarak/ui";
+import { IO_TIMEOUT_MS } from "@/lib/mashwarak/async-timeout";
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -70,12 +71,16 @@ export default function RootLayout() {
 
   useEffect(() => {
     let active = true;
+    const splashFailsafe = setTimeout(() => {
+      if (active) void SplashScreen.hideAsync().catch(() => undefined);
+    }, IO_TIMEOUT_MS);
     void initializeSupabaseSafely()
       .catch(() => undefined)
       .finally(() => {
+        clearTimeout(splashFailsafe);
         if (active) void SplashScreen.hideAsync().catch(() => undefined);
       });
-    return () => { active = false; };
+    return () => { active = false; clearTimeout(splashFailsafe); };
   }, []);
 
   const handleSafeAreaUpdate = useCallback((metrics: Metrics) => {

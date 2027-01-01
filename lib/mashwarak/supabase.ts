@@ -2,6 +2,7 @@ import "react-native-url-polyfill/auto";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants from "expo-constants";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { IO_TIMEOUT_MS, withTimeout, withTimeoutFallback } from "@/lib/mashwarak/async-timeout";
 
 export type BackendStatus = { mode: "demo" | "ready"; message: string; authReady?: boolean };
 export type CloudRideRequest = {
@@ -18,8 +19,30 @@ export type CloudRideRequest = {
 let supabase: SupabaseClient | null = null;
 let status: BackendStatus = { mode: "demo", message: "وضع التجربة: لم تُضبط خدمة المزامنة." };
 let initialization: Promise<BackendStatus> | null = null;
-const DEFAULT_SUPABASE_URL = "https://ogkdvjfnvnbemsyisdom.supabase.co";
-const DEFAULT_SUPABASE_KEY = "sb_publishable_iUrGzZ_bWN5a84Gekme0uA_Hz7xr2Te";
+
+const boundedAuthStorage = {
+  getItem: (key: string) => withTimeoutFallback(() => AsyncStorage.getItem(key), null),
+  setItem: async (key: string, value: string) => {
+    await withTimeoutFallback(() => AsyncStorage.setItem(key, value), undefined);
+  },
+  removeItem: async (key: string) => {
+    await withTimeoutFallback(() => AsyncStorage.removeItem(key), undefined);
+  },
+};
+
+const fetchWithTimeout: typeof fetch = async (input, init) => {
+  const controller = new AbortController();
+  const abortFromCaller = () => controller.abort();
+  const timer = setTimeout(() => controller.abort(), IO_TIMEOUT_MS);
+  if (init?.signal?.aborted) controller.abort();
+  else init?.signal?.addEventListener("abort", abortFromCaller, { once: true });
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+    init?.signal?.removeEventListener("abort", abortFromCaller);
+  }
+};
 
 function configuredValue(key: string): string {
   const processValue = typeof process !== "undefined"
@@ -44,14 +67,16 @@ export function initializeSupabaseSafely(): Promise<BackendStatus> {
   if (initialization) return initialization;
   initialization = (async () => {
     try {
-      const url = configuredValue("EXPO_PUBLIC_SUPABASE_URL") || DEFAULT_SUPABASE_URL;
-      const anonKey = configuredValue("EXPO_PUBLIC_SUPABASE_ANON_KEY") || DEFAULT_SUPABASE_KEY;
+      const url = configuredValue("EXPO_PUBLIC_SUPABASE_URL");
+      const anonKey = configuredValue("EXPO_PUBLIC_SUPABASE_ANON_KEY");
+      if (!url || !anonKey) throw new Error("إعدادات Supabase غير متاحة؛ سيعمل التطبيق محلياً.");
       const parsed = new URL(url);
       if (!/^https?:$/.test(parsed.protocol) || parsed.hostname.length < 3 || anonKey.length < 20) {
         throw new Error("إعدادات Supabase غير صالحة.");
       }
       supabase = createClient(url, anonKey, {
-        auth: { storage: AsyncStorage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+        auth: { storage: boundedAuthStorage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+        global: { fetch: fetchWithTimeout },
         realtime: { params: { eventsPerSecond: 5 }, heartbeatIntervalMs: 25000, reconnectAfterMs: (tries) => Math.min(tries * 1000, 10000) },
       });
       status = { mode: "ready", message: "تم إعداد Supabase؛ جارٍ التحقق من الجلسة.", authReady: false };
@@ -68,16 +93,19 @@ export function initializeSupabaseSafely(): Promise<BackendStatus> {
 
 export async function ensureAnonymousSession(): Promise<string | null> {
   try {
-    const client = getSupabaseClient();
-    if (!client) return null;
-    const { data: sessionData, error: sessionError } = await client.auth.getSession();
-    if (sessionError) throw sessionError;
-    let userId = sessionData.session?.user.id;
-    if (!userId) {
-      const { data, error } = await client.auth.signInAnonymously();
-      if (error) throw error;
-      userId = data.user?.id;
-    }
+    const userId = await withTimeout(async () => {
+      const client = getSupabaseClient();
+      if (!client) return null;
+      const { data: sessionData, error: sessionError } = await client.auth.getSession();
+      if (sessionError) throw sessionError;
+      let resolvedId = sessionData.session?.user.id;
+      if (!resolvedId) {
+        const { data, error } = await client.auth.signInAnonymously();
+        if (error) throw error;
+        resolvedId = data.user?.id;
+      }
+      return resolvedId ?? null;
+    }, "انتهت مهلة التحقق من الجلسة؛ سيُستخدم الوضع المحلي.");
     status = userId
       ? { mode: "ready", message: "المزامنة اللحظية مفعّلة.", authReady: true }
       : { mode: "ready", message: "Supabase متصل، لكن تسجيل الدخول المجهول غير مفعّل.", authReady: false };
@@ -90,36 +118,43 @@ export async function ensureAnonymousSession(): Promise<string | null> {
 }
 
 export async function saveUserProfile(input: { name: string; phone: string; role: "rider" | "driver"; avatarUri?: string }): Promise<void> {
-  const client = getSupabaseClient();
-  if (!client) throw new Error("خدمة Supabase غير متاحة على هذا الجهاز.");
-  const userId = await ensureAnonymousSession();
-  if (!userId) throw new Error("تعذر إنشاء جلسة مستخدم حالياً.");
-  let avatarUrl: string | null = input.avatarUri ?? null;
-  if (input.avatarUri?.startsWith("file://") || input.avatarUri?.startsWith("content://")) {
-    try {
-      const response = await fetch(input.avatarUri);
-      const file = await response.blob();
-      const extension = input.avatarUri.toLowerCase().split("?")[0].split(".").pop() || "jpg";
-      const contentType = file.type || (extension === "png" ? "image/png" : "image/jpeg");
-      const objectPath = `${userId}/avatar.${extension}`;
-      const { error: uploadError } = await client.storage.from("avatars").upload(objectPath, file, { contentType, upsert: true });
-      if (uploadError) throw uploadError;
-      avatarUrl = client.storage.from("avatars").getPublicUrl(objectPath).data.publicUrl;
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : "تعذر رفع الصورة الشخصية.";
-      status = { mode: "ready", message: `تعذر رفع الصورة للسحابة، وسيبقى الملف محلياً: ${reason}`, authReady: true };
-      avatarUrl = null;
-    }
+  try {
+    await withTimeout(async () => {
+      const client = getSupabaseClient();
+      if (!client) throw new Error("خدمة Supabase غير متاحة على هذا الجهاز.");
+      const userId = await ensureAnonymousSession();
+      if (!userId) throw new Error("تعذر إنشاء جلسة مستخدم حالياً.");
+      let avatarUrl: string | null = input.avatarUri ?? null;
+      if (input.avatarUri?.startsWith("file://") || input.avatarUri?.startsWith("content://")) {
+        try {
+          const response = await fetchWithTimeout(input.avatarUri);
+          const file = await response.blob();
+          const extension = input.avatarUri.toLowerCase().split("?")[0].split(".").pop() || "jpg";
+          const contentType = file.type || (extension === "png" ? "image/png" : "image/jpeg");
+          const objectPath = `${userId}/avatar.${extension}`;
+          const { error: uploadError } = await client.storage.from("avatars").upload(objectPath, file, { contentType, upsert: true });
+          if (uploadError) throw uploadError;
+          avatarUrl = client.storage.from("avatars").getPublicUrl(objectPath).data.publicUrl;
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : "تعذر رفع الصورة الشخصية.";
+          status = { mode: "ready", message: `تعذر رفع الصورة للسحابة، وسيبقى الملف محلياً: ${reason}`, authReady: true };
+          avatarUrl = null;
+        }
+      }
+      const { error } = await client.from("users").upsert({
+        id: userId,
+        display_name: input.name.trim(),
+        phone: input.phone,
+        role: input.role,
+        avatar_url: avatarUrl,
+      }, { onConflict: "id" });
+      if (error) throw error;
+      status = { mode: "ready", message: "تم حفظ الملف الشخصي في Supabase.", authReady: true };
+    }, "انتهت مهلة مزامنة الملف الشخصي؛ سيُحفظ الحساب محلياً.");
+  } catch (error) {
+    status = { mode: "ready", message: "تعذرت مزامنة الملف الشخصي الآن؛ سيبقى الحساب محفوظاً على الجهاز.", authReady: false };
+    throw error;
   }
-  const { error } = await client.from("users").upsert({
-    id: userId,
-    display_name: input.name.trim(),
-    phone: input.phone,
-    role: input.role,
-    avatar_url: avatarUrl,
-  }, { onConflict: "id" });
-  if (error) throw error;
-  status = { mode: "ready", message: "تم حفظ الملف الشخصي في Supabase.", authReady: true };
 }
 
 export async function createCloudRideRequest(input: {

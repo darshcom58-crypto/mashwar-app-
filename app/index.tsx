@@ -4,7 +4,7 @@ import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Platform, Pressa
 import * as ImagePicker from "expo-image-picker";
 import { Icon, COLORS, Field, Page, PrimaryButton, SecondaryButton, styles } from "@/components/mashwarak/ui";
 import { useMashwarak } from "@/lib/mashwarak/store";
-import { saveUserProfile } from "@/lib/mashwarak/supabase";
+import { getBackendStatus, saveUserProfile } from "@/lib/mashwarak/supabase";
 import type { UserProfile } from "@/lib/mashwarak/domain";
 
 const toLatinDigits = (value: string) => value.replace(/[٠-٩۰-۹]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹".indexOf(digit) % 10));
@@ -12,7 +12,7 @@ const toLatinDigits = (value: string) => value.replace(/[٠-٩۰-۹]/g, (digit) 
 export default function LoginScreen() {
   const params = useLocalSearchParams<{ edit?: string }>();
   const editing = params.edit === "1";
-  const { user, hydrated, login } = useMashwarak();
+  const { user, hydrated, login, setBackendStatus } = useMashwarak();
   const [role, setRole] = useState<UserProfile["role"] | null>(null);
   const [name, setName] = useState<string | undefined>();
   const [phone, setPhone] = useState<string | undefined>();
@@ -66,9 +66,8 @@ export default function LoginScreen() {
     setSaving(true);
     try {
       try { await saveUserProfile(profile); }
-      catch (error) {
-        const reason = error instanceof Error ? error.message : "تعذر الاتصال بخدمة الحسابات.";
-        Alert.alert("تم الحفظ على الجهاز", `تعذر مزامنة الحساب الآن. سيُحفظ الملف الشخصي محلياً ويمكن مزامنته لاحقاً.\n\n${reason}`);
+      catch {
+        setBackendStatus(getBackendStatus());
       }
       login(profile);
       router.replace(editing ? "/(tabs)/profile" as never : "/(tabs)" as never);

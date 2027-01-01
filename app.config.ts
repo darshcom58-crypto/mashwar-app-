@@ -65,8 +65,8 @@ const publicRuntime = {
     process.env.EXPO_PUBLIC_APP_ID ??
     "",
   apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? "",
-  supabaseUrl: cleanPublicValue(process.env.EXPO_PUBLIC_SUPABASE_URL, "https://ogkdvjfnvnbemsyisdom.supabase.co"),
-  supabaseAnonKey: cleanPublicValue(process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY, "sb_publishable_iUrGzZ_bWN5a84Gekme0uA_Hz7xr2Te"),
+  supabaseUrl: cleanPublicValue(process.env.EXPO_PUBLIC_SUPABASE_URL),
+  supabaseAnonKey: cleanPublicValue(process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY),
 };
 
 const config: ExpoConfig = {
