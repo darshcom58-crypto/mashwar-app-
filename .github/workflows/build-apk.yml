@@ -41,7 +41,7 @@ jobs:
           EXPECTED_SUPABASE_KEY_SHA256: ab54a4a9e699cf01482bfaed7b8f933b91cc4a081e37e91cb8173a21aa7f861b
         run: |
           # Tolerate accidental whitespace / quotes / trailing slash when pasting secrets in the GitHub UI.
-          SUPABASE_URL="$(printf '%s' "$SUPABASE_URL" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's#/$##')"
+          SUPABASE_URL="$(printf '%s' "$SUPABASE_URL" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's#/*$##')"
           SUPABASE_ANON_KEY="$(printf '%s' "$SUPABASE_ANON_KEY" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")"
           if [[ -z "$SUPABASE_URL" || -z "$SUPABASE_ANON_KEY" ]]; then
             echo "::error::Supabase Actions secrets are missing; set the project URL and publishable key before building."
