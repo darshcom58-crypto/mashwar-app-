@@ -7,7 +7,6 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.uimanager.SimpleViewManager
 import com.facebook.react.uimanager.ThemedReactContext
 import com.facebook.react.uimanager.events.RCTEventEmitter
-import com.facebook.react.common.MapBuilder
 import com.startapp.sdk.ads.banner.Banner
 import com.startapp.sdk.ads.banner.BannerListener
 
@@ -19,7 +18,8 @@ class StartIoBannerViewManager : SimpleViewManager<FrameLayout>() {
     container.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(context, 50))
     container.visibility = View.GONE
     try {
-      val banner = Banner(context, object : BannerListener {
+      val banner = Banner(context)
+      banner.setBannerListener(object : BannerListener {
         override fun onReceiveAd(view: View) {
           container.post {
             container.visibility = View.VISIBLE
@@ -44,10 +44,10 @@ class StartIoBannerViewManager : SimpleViewManager<FrameLayout>() {
     return container
   }
 
-  override fun getExportedCustomDirectEventTypeConstants(): MutableMap<String, Any> = MapBuilder.builder<String, Any>()
-    .put("topAdLoaded", MapBuilder.of("registrationName", "onAdLoaded"))
-    .put("topAdFailed", MapBuilder.of("registrationName", "onAdFailed"))
-    .build()
+  override fun getExportedCustomDirectEventTypeConstants(): MutableMap<String, Any> = mutableMapOf(
+    "topAdLoaded" to mutableMapOf("registrationName" to "onAdLoaded"),
+    "topAdFailed" to mutableMapOf("registrationName" to "onAdFailed"),
+  )
 
   private fun emit(context: ThemedReactContext, view: View, event: String) {
     try {
