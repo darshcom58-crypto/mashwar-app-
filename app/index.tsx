@@ -12,7 +12,7 @@ const toLatinDigits = (value: string) => value.replace(/[٠-٩۰-۹]/g, (digit) 
 export default function LoginScreen() {
   const params = useLocalSearchParams<{ edit?: string }>();
   const editing = params.edit === "1";
-  const { user, hydrated, login, setBackendStatus } = useMashwarak();
+  const { user, hydrated, startupMessage, login, setBackendStatus } = useMashwarak();
   const [role, setRole] = useState<UserProfile["role"] | null>(null);
   const [name, setName] = useState<string | undefined>();
   const [phone, setPhone] = useState<string | undefined>();
@@ -123,6 +123,7 @@ export default function LoginScreen() {
           <PrimaryButton title={saving ? "جارٍ حفظ البيانات..." : editing ? "حفظ التعديلات" : "إنشاء الحساب والمتابعة"} icon={saving ? undefined : "checkmark-circle-outline"} disabled={saving} onPress={() => { void submit(); }} />
           <Text style={{ color: COLORS.muted, fontSize: 10, textAlign: "center", lineHeight: 16 }}>سيتم حفظ بياناتك على هذا الجهاز ومزامنتها مع Supabase عند توفر الاتصال.</Text>
         </View> : null}
+        {startupMessage ? <Text accessibilityRole="alert" style={{ color: COLORS.danger, textAlign: "center", fontSize: 12, lineHeight: 19 }}>{startupMessage}</Text> : null}
         {!currentRole && !editing ? <Text style={{ color: COLORS.muted, textAlign: "center", fontSize: 11, lineHeight: 18 }}>اختر دورك أولاً؛ واجهة التطبيق ستُخصص حسب حسابك.</Text> : null}
         {editing && currentRole ? <SecondaryButton title="إلغاء التعديل" icon="close-outline" onPress={() => router.back()} /> : null}
       </KeyboardAvoidingView>

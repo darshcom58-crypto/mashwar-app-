@@ -1,4 +1,4 @@
-export const IO_TIMEOUT_MS = 3500;
+export const IO_TIMEOUT_MS = 5000;
 
 export function withTimeout<T>(
   operation: () => T | PromiseLike<T>,

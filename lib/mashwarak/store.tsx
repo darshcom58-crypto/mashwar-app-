@@ -54,6 +54,7 @@ type RideInput = { origin: string; destination: string; proposedPrice: number; s
 
 type MashwarakContextValue = PersistedState & {
   hydrated: boolean;
+  startupMessage: string | null;
   backend: BackendStatus;
   setBackendStatus: (status: BackendStatus) => void;
   login: (user: UserProfile) => void;
@@ -79,12 +80,17 @@ const MashwarakContext = createContext<MashwarakContextValue | null>(null);
 export function MashwarakProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<PersistedState>(DEFAULT_STATE);
   const [hydrated, setHydrated] = useState(false);
+  const [startupMessage, setStartupMessage] = useState<string | null>(null);
   const [backend, setBackend] = useState<BackendStatus>(getBackendStatus());
 
   useEffect(() => {
     let active = true;
-    void withTimeoutFallback(() => AsyncStorage.getItem(STORAGE_KEY), null)
-      .then((value) => {
+    void (async () => {
+      try {
+        const value = await withTimeout(
+          () => AsyncStorage.getItem(STORAGE_KEY),
+          "انتهت مهلة قراءة بيانات التطبيق المحفوظة.",
+        );
         if (active && value) {
           try {
             const restored = JSON.parse(value) as Partial<PersistedState>;
@@ -94,15 +100,21 @@ export function MashwarakProvider({ children }: { children: React.ReactNode }) {
               (restoredUser.role !== "driver" || !!restoredUser.avatarUri);
             setState({ ...DEFAULT_STATE, ...restored, user: validUser ? restoredUser : null, driverOnline: false });
           } catch {
-            void withTimeout(() => AsyncStorage.removeItem(STORAGE_KEY), "تعذر حذف بيانات التطبيق التالفة.").catch(() => undefined);
+            try {
+              await withTimeout(() => AsyncStorage.removeItem(STORAGE_KEY), "انتهت مهلة حذف بيانات التطبيق التالفة.");
+            } catch { /* Continue to role selection even if cleanup fails. */ }
+            if (active) setStartupMessage("تعذر استعادة البيانات المحفوظة؛ يمكنك اختيار دورك والمتابعة الآن.");
           }
         }
-      })
-      .catch(() => undefined)
-      .finally(() => {
+      } catch {
+        if (active) setStartupMessage("تعذر قراءة البيانات المحفوظة؛ يمكنك اختيار دورك والمتابعة الآن.");
+      } finally {
         if (active) setHydrated(true);
-      });
-    void initializeSupabaseSafely().then((next) => active && setBackend(next));
+      }
+    })();
+    void initializeSupabaseSafely()
+      .catch(() => ({ mode: "demo", message: "تعذر تهيئة المزامنة؛ سيعمل التطبيق محلياً." } as BackendStatus))
+      .then((next) => active && setBackend(next));
     return () => {
       active = false;
     };
@@ -170,6 +182,7 @@ export function MashwarakProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<MashwarakContextValue>(() => ({
     ...state,
     hydrated,
+    startupMessage,
     backend,
     setBackendStatus: (next) => setBackend(next),
     login: (user) => setState((current) => ({ ...current, user })),
@@ -297,7 +310,7 @@ export function MashwarakProvider({ children }: { children: React.ReactNode }) {
       ...current,
       currentRide: current.currentRide ? { ...current.currentRide, rating: Math.max(1, Math.min(5, rating)) } : null,
     })),
-  }), [backend, hydrated, state]);
+  }), [backend, hydrated, startupMessage, state]);
 
   return <MashwarakContext.Provider value={value}>{children}</MashwarakContext.Provider>;
 }

@@ -60,6 +60,11 @@ function configuredValue(key: string): string {
   return trimmed.replace(/^[\s\[({<"'`]+|[\s\])}>"'`]+$/g, "").trim();
 }
 
+function isSupportedPublicKey(value: string): boolean {
+  if (/^sb_publishable_[A-Za-z0-9_-]+$/.test(value)) return true;
+  return value.length >= 20 && !value.startsWith("sb_secret_") && !value.startsWith("sb_publishable_");
+}
+
 export function getSupabaseClient(): SupabaseClient | null { return supabase; }
 export function getBackendStatus(): BackendStatus { return status; }
 
@@ -71,7 +76,7 @@ export function initializeSupabaseSafely(): Promise<BackendStatus> {
       const anonKey = configuredValue("EXPO_PUBLIC_SUPABASE_ANON_KEY");
       if (!url || !anonKey) throw new Error("إعدادات Supabase غير متاحة؛ سيعمل التطبيق محلياً.");
       const parsed = new URL(url);
-      if (!/^https?:$/.test(parsed.protocol) || parsed.hostname.length < 3 || anonKey.length < 20) {
+      if (!/^https?:$/.test(parsed.protocol) || parsed.hostname.length < 3 || !isSupportedPublicKey(anonKey)) {
         throw new Error("إعدادات Supabase غير صالحة.");
       }
       supabase = createClient(url, anonKey, {
